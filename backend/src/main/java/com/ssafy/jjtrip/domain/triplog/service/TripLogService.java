@@ -302,19 +302,19 @@ public class TripLogService {
 
     public SliceDto<TripLogFeedResponseDto> getTripLogFeed(Long cursor, int limit, Long memberId) {
         final int queryLimit = limit + 1;
-        List<TripLogFeedResponseDto.FeedData> tripLogsData = tripLogMapper.findTripLogFeed(cursor, queryLimit, memberId);
+        List<Long> logIds = new ArrayList<>(tripLogMapper.findPublicTripLogIds(cursor, queryLimit));
 
-        boolean hasNext = tripLogsData.size() > limit;
+        boolean hasNext = logIds.size() > limit;
         if (hasNext) {
-            tripLogsData.remove(limit);
+            logIds.remove(limit);
         }
 
-        Long nextCursor = null;
-        if (!tripLogsData.isEmpty()) {
-            nextCursor = tripLogsData.get(tripLogsData.size() - 1).logId();
+        if (logIds.isEmpty()) {
+            return new SliceDto<>(Collections.emptyList(), null, false);
         }
 
-        List<TripLogFeedResponseDto> tripLogs = mapToTripLogFeedResponse(tripLogsData);
+        Long nextCursor = logIds.get(logIds.size() - 1);
+        List<TripLogFeedResponseDto> tripLogs = feedCacheService.hydrateFeedLogs(logIds, memberId);
 
         return new SliceDto<>(tripLogs, nextCursor, hasNext);
     }

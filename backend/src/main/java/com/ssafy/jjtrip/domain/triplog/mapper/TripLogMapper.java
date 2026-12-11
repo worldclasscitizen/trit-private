@@ -45,6 +45,28 @@ public interface TripLogMapper {
     @Select("""
             <script>
             SELECT
+                tl.id
+            FROM
+                trip_log tl
+            JOIN
+                trip t ON tl.trip_id = t.id
+            <where>
+                <if test="cursor != null">
+                    tl.id &lt; #{cursor}
+                </if>
+                AND tl.visibility = 'PUBLIC'
+                AND t.visibility = 'PUBLIC'
+            </where>
+            ORDER BY
+                tl.id DESC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<Long> findPublicTripLogIds(@Param("cursor") Long cursor, @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT
                 tl.id as logId,
                 u.id as authorId,
                 u.nickname as authorNickname,
