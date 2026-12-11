@@ -129,8 +129,19 @@ export async function getTripLogFeed(
  * 친구들의 여행 로그 피드를 조회하는 API 함수 (최근 3일)
  * @returns {Promise<TripLogFeedResponseDto>}
  */
-export async function getFriendTripLogFeed(): Promise<TripLogFeedResponseDto> {
-  const response = await apiClient.get<TripLogFeedResponseDto>('/trip-logs/feed/friends');
+export async function getFriendTripLogFeed(
+  params: GetTripLogFeedParams = {},
+): Promise<TripLogFeedResponseDto> {
+  const cursorParam = params.cursor !== null && params.cursor !== undefined
+    ? { cursor: params.cursor }
+    : {};
+
+  const response = await apiClient.get<TripLogFeedResponseDto>('/trip-logs/feed/friends', {
+    params: {
+      ...cursorParam,
+      limit: params.limit ?? 10,
+    },
+  });
   return response.data;
 }
 
