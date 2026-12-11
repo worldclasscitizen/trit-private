@@ -276,6 +276,8 @@ const hasNext = ref(true)
 const loadedLogIds = new Set<number>()
 const friendNextCursor = ref<number | null>(null)
 const hasNextFriendFeed = ref(true)
+let feedRequestGeneration = 0
+let pendingRefresh = false
 
 // Daily Mission Logic
 const currentMission = ref(dailyMissions[Math.floor(Math.random() * dailyMissions.length)])
@@ -487,12 +489,20 @@ const showToastMessage = (message: string) => {
 }
 
 const handleFeedRefresh = async () => {
+    feedRequestGeneration += 1
     diaryEntries.value = []
     loadedLogIds.clear()
     friendNextCursor.value = null
     hasNextFriendFeed.value = true
     nextCursor.value = null
     hasNext.value = true
+
+    if (isLoading.value) {
+        pendingRefresh = true
+        return
+    }
+
+    pendingRefresh = false
     await loadMore()
 }
 
@@ -582,6 +592,7 @@ onMounted(async () => {
 const loadMore = async () => {
   if (isLoading.value || (!hasNextFriendFeed.value && !hasNext.value)) return
 
+  const requestGeneration = feedRequestGeneration
   isLoading.value = true
 
   try {
@@ -591,6 +602,10 @@ const loadMore = async () => {
           cursor: friendNextCursor.value,
           limit: 10
         })
+
+        if (requestGeneration !== feedRequestGeneration) {
+          return
+        }
 
         const newFriendLogs = (friendFeedResponse.content || []).filter(log => {
           if (loadedLogIds.has(log.logId)) return false
@@ -606,6 +621,9 @@ const loadMore = async () => {
           return
         }
       } catch (error) {
+        if (requestGeneration !== feedRequestGeneration) {
+          return
+        }
         console.warn('친구 피드 로드 실패 (무시하고 전체 피드 진행):', error)
         hasNextFriendFeed.value = false
       }
@@ -618,6 +636,10 @@ const loadMore = async () => {
       limit: 10
     })
 
+    if (requestGeneration !== feedRequestGeneration) {
+      return
+    }
+
     const newLogs = response.content.filter(log => {
       if (loadedLogIds.has(log.logId)) return false
       loadedLogIds.add(log.logId)
@@ -629,9 +651,15 @@ const loadMore = async () => {
     hasNext.value = response.hasNext
 
   } catch (error) {
-    console.error('피드 로딩 중 오류 발생: ', error)
+    if (requestGeneration === feedRequestGeneration) {
+      console.error('피드 로딩 중 오류 발생: ', error)
+    }
   } finally {
     isLoading.value = false
+    if (pendingRefresh) {
+      pendingRefresh = false
+      void loadMore()
+    }
   }
 }
 
