@@ -13,7 +13,7 @@
 2. **양방향 최적화 DB Pull (`FEED_TYPE=db-optimized`)**: 양방향 친구 관계 및 단일 복합 인덱스 스캔 조회
 3. **순수 Redis Push (`FEED_TYPE=redis`)**: Pipelined ZADD 기반의 모든 친구 타임라인 전송
 4. **인플루언서 하이브리드 (`FEED_TYPE=hybrid`)**: 친구 수 5,000명 미만 일반 사용자는 Redis Push, 5,000명 이상 인플루언서는 Redis Pull 격리 후 100개 단위 Redis Pipelining 일괄 조회 및 인메모리 병합
-5. **Meta 스타일 하이브리드 + Memcached (`FEED_TYPE=hybrid-memcached`)**: 타임라인 인덱스는 100개 단위 Redis Pipelining 하이브리드(Push+Pull)로 조합하고, 게시물 본문·작성자 프로필·실시간 카운터는 정규화된 Memcached 멀티스레드 캐시(`MGET`) 및 Redis Set 파이프라인으로 조립(Hydration)하여 MySQL 조회 부하를 최소화
+5. **Meta 스타일 하이브리드 + Memcached (`FEED_TYPE=hybrid-memcached`, 실서비스 기본값)**: 타임라인 인덱스는 100개 단위 Redis Pipelining 하이브리드(Push+Pull)로 조합하고, 게시물 본문·작성자 프로필·실시간 카운터는 정규화된 Memcached 멀티스레드 캐시(`MGET`) 및 Redis Set 파이프라인으로 조립(Hydration)하여 MySQL 조회 부하를 최소화 (`GET /trip-logs/feed/friends` 기본 전략이며, 친구 피드 소진 후 이어지는 전체 공개 피드 `GET /trip-logs/feed` 역시 동일한 `FeedCacheService` 수화 파이프라인 공유)
 
 ---
 
@@ -98,11 +98,11 @@ docker run --rm -i --net="host" grafana/k6 run -e FEED_TYPE=hybrid-memcached - <
 
 * **Tomcat 워커 스레드 풀 점유율**
   * 메트릭: `tomcat_threads_busy_threads{name="http-nio-8080"}`, `tomcat_threads_current_threads{name="http-nio-8080"}`
-  * 점검 사항: 헤비 팔로워 피드 조합 지연 시 톰캣 200개 스레드가 고갈되어 일반 요청 큐잉 지연이 발생하는지 확인
+  * 점검 사항: 헤비 팔로워 피드 조합 지연 시 톰캣 최대 500개 스레드가 고갈되어 일반 요청 큐잉 지연이 발생하는지 확인
 
 * **HikariCP 커넥션 풀 경합**
   * 메트릭: `hikaricp_connections_active`, `hikaricp_connections_pending`
-  * 점검 사항: 3초 주기 Write-Behind 스케줄러의 벌크 INSERT/DELETE 실행 및 캐시 미스 Fallback 시 10개 커넥션 대기열 발생 여부 확인
+  * 점검 사항: 3초 주기 Write-Behind 스케줄러의 벌크 INSERT/DELETE 실행 및 캐시 미스 Fallback 시 50개 커넥션 대기열 발생 여부 확인
 
 * **Memcached 멀티스레드 캐시 적중률**
   * 메트릭: `memcached_commands_total{status="hit"}`, `memcached_commands_total{status="miss"}`

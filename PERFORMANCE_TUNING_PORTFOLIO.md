@@ -88,6 +88,15 @@
     * 타임라인 조회부터 본문 수화까지 모든 읽기 경로에서 MySQL 조회가 0회로 격리됨.
     * 읽기 부하 테스트 기준 p95 응답 지연 시간: 162.00ms ➔ 76.00ms (-53.1% 단축).
 
+* **6단계: 홈 피드 읽기 경로 일원화 및 친구→전체 공개 피드 커서 전환 정합성 확립 (PR #28)**
+  * **발견된 실서비스 괴리**:
+    * 백엔드 친구 피드 엔드포인트(`GET /trip-logs/feed/friends`)의 기본 `type` 파라미터가 초기 `redis`로 남아 있어, 파라미터 없이 호출하는 프론트엔드가 최종 `hybrid-memcached` 파이프라인을 타지 못하고 있었음.
+    * 프론트엔드(`HomeView.vue`)가 친구 피드를 `cursor` 없이 최초 1회(최대 10건)만 조회한 뒤 곧바로 전체 공개 피드로 전환하여, 최근 3일 내 친구 게시글이 10건을 넘을 경우 11번째 이후 친구 게시글이 누락되었음.
+    * 친구 피드 소진 이후 호출되는 전체 공개 피드(`GET /trip-logs/feed`)가 여전히 행마다 `SELECT COUNT(*)` 및 `EXISTS` 상관 서브쿼리를 실행하는 구형 쿼리(`findTripLogFeed`)를 사용하여 RDBMS 부하가 잔존했음.
+  * **해결책**:
+    * 친구 피드 API 기본 전략을 `hybrid-memcached`로 통일하고, 전체 공개 피드 역시 공개 게시글 ID만 커서 기반으로 추출(`findPublicTripLogIds`)한 뒤 동일한 `FeedCacheService.hydrateFeedLogs`(Memcached `MGET` + Redis Pipelining)로 일괄 수화하도록 읽기 경로를 일원화.
+    * 프론트엔드에서 최근 3일 친구 피드의 `hasNext`가 `false`가 될 때까지 커서 페이징으로 모두 소진한 뒤 전체 공개 피드로 자연스럽게 전환하도록 개선하고, 새로고침 시 요청 세대(`feedRequestGeneration`) 검증을 추가해 이전 진행 중 응답으로 인한 목록 오염을 차단.
+
 ---
 
 **3. [Phase 2] 좋아요 연타 쓰기 폭주(Write-Behind) 최적화 서사**
@@ -162,7 +171,7 @@
     * **근본 원인 규명**:
       * 하이브리드 피드 구조상, 일반 친구 글과 인플루언서 글을 병합하기 위해 피드 조회 진입 시마다 FriendService.getInfluencerFriendIds(userId, threshold)를 호출.
       * 이 메서드는 MySQL에서 아래 쿼리를 실시간 실행:
-        `SELECT f.user_id_b FROM friendship f JOIN user_profile p ON f.user_id_b = p.user_id WHERE f.user_id_a = ? AND p.followers_count >= ?`
+        `SELECT f.user_id_b FROM friendship f JOIN user_profile up ON f.user_id_b = up.user_id WHERE f.user_id_a = ? AND up.friends_count >= ?`
       * 1,050명의 가상 사용자가 3번씩 스크롤을 내리면서 단 4분 만에 **24,478회의 불필요한 인플루언서 친구 조회 DB 쿼리**가 쏟아짐.
       * 이 반복 쿼리들이 당시 30개로 설정된 HikariCP 커넥션을 독점했고, 댓글 작성 및 여행 생성 등 진짜 DB에 기록해야 하는 트랜잭션들이 커넥션을 얻지 못하고 대기 큐에서 최대 12초 동안 멈춰 서는 현상 발생.
 
