@@ -60,6 +60,7 @@ public class SecurityConfig {
                                 "/api/auth/reset-password",
                                 "/api/auth/logout"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/trip-logs/feed/friends").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/trip-logs/**",
                                 "/api/trips/**",

@@ -546,6 +546,7 @@ docs/_book
 
 # TODO: where does this rule come from?
 test/
+!src/test/
 
 ### Vuejs ###
 # Recommended template: Node.gitignore

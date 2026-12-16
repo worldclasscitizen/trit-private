@@ -44,6 +44,18 @@ public interface TripLogMapper {
 
     @Select("""
             <script>
+            SELECT tl.id FROM trip_log tl JOIN trip t ON t.id = tl.trip_id
+            WHERE tl.visibility = 'PUBLIC' AND t.visibility = 'PUBLIC'
+            AND tl.id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            </script>
+            """)
+    List<Long> findVisibleLogIds(@Param("ids") List<Long> ids);
+
+    @Select("""
+            <script>
             SELECT
                 tl.id
             FROM

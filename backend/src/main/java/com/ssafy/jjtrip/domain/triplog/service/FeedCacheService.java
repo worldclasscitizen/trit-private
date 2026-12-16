@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @Service
@@ -257,6 +259,15 @@ public class FeedCacheService {
                 likedMap.put(logId, members.contains(memberIdStr));
             }
         }
+    }
+
+    public void evictBodyAfterCommit(Long logId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                memcachedUtil.delete(POST_ENTITY_KEY_PREFIX + logId);
+            }
+        });
     }
 
     public void evictPostEntity(Long logId) {

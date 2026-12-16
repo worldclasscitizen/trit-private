@@ -91,9 +91,12 @@
               v-if="isLoading"
               class="w-8 h-8 border-[3px] border-[#2C2C2C] border-t-transparent rounded-full animate-spin"
             ></div>
-            <p v-else-if="!hasNext" class="px-4 py-1 bg-gray-200 rounded-full text-xs font-bold text-gray-500">
+            <p v-else-if="!hasNextFriendFeed && !hasNext" class="px-4 py-1 bg-gray-200 rounded-full text-xs font-bold text-gray-500">
               End of Feed
             </p>
+            <button v-else type="button" class="text-sm font-bold underline" @click="loadMore">
+              {{ feedFailed ? '다시 시도' : '더 보기' }}
+            </button>
           </div>
         </div>
 
@@ -235,6 +238,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { useNavigate } from '@/composables/common/useNavagation'
 import TravelNavbar from '@/components/common/TravelNavbar.vue'
@@ -253,6 +257,7 @@ import type { TripResponseDto } from '@/apis/trip/types'
 import { differenceInCalendarDays, isAfter, isSameDay, startOfDay, parseISO } from 'date-fns'
 import { useRoute } from 'vue-router'
 
+const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 const { handleNavigate } = useNavigate()
@@ -274,7 +279,8 @@ const hasNext = ref(true)
 
 // 피드 로직용 상태
 const loadedLogIds = new Set<number>()
-const friendNextCursor = ref<number | null>(null)
+const friendNextCursor = ref<string | null>(null)
+const feedFailed = ref(false)
 const hasNextFriendFeed = ref(true)
 let feedRequestGeneration = 0
 let pendingRefresh = false
@@ -493,7 +499,7 @@ const handleFeedRefresh = async () => {
     diaryEntries.value = []
     loadedLogIds.clear()
     friendNextCursor.value = null
-    hasNextFriendFeed.value = true
+    hasNextFriendFeed.value = auth.isLoggedIn
     nextCursor.value = null
     hasNext.value = true
 
@@ -544,15 +550,7 @@ const upcomingTrips = computed(() => {
 
 // Initial Data Load
 onMounted(async () => {
-  // 초기화
-  diaryEntries.value = []
-  loadedLogIds.clear()
-  friendNextCursor.value = null
-  hasNextFriendFeed.value = true
-  nextCursor.value = null
-  hasNext.value = true
-
-  loadMore()
+  void handleFeedRefresh()
 
   // Load Hot Places
   try {
@@ -567,7 +565,7 @@ onMounted(async () => {
 
   // Load My Trips
   try {
-    const trips = await getMyTrips()
+    const trips = auth.isLoggedIn ? await getMyTrips() : []
     myTrips.value = trips
   } catch (error) {
     console.error('Failed to load my trips:', error)
@@ -576,7 +574,7 @@ onMounted(async () => {
   // Observer Setup
   observer = new IntersectionObserver(
     (entries) => {
-      if (entries[0]?.isIntersecting && hasNext.value) {
+      if (entries[0]?.isIntersecting && (hasNextFriendFeed.value || hasNext.value)) {
         loadMore()
       }
     },
@@ -589,69 +587,52 @@ onMounted(async () => {
 })
 
 // 무한 스크롤 로직 (친구 피드 우선 + 전체 피드 병합)
+const appendLogs = (logs: TripLogFeedItemDto[]) => {
+  const before = diaryEntries.value.length
+  for (const log of logs) {
+    if (loadedLogIds.has(log.logId)) continue
+    loadedLogIds.add(log.logId)
+    diaryEntries.value.push(log)
+  }
+  return diaryEntries.value.length > before
+}
+
 const loadMore = async () => {
   if (isLoading.value || (!hasNextFriendFeed.value && !hasNext.value)) return
 
   const requestGeneration = feedRequestGeneration
   isLoading.value = true
+  feedFailed.value = false
 
   try {
-    if (hasNextFriendFeed.value) {
-      try {
-        const friendFeedResponse = await getFriendTripLogFeed({
-          cursor: friendNextCursor.value,
-          limit: 10
-        })
-
-        if (requestGeneration !== feedRequestGeneration) {
-          return
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (hasNextFriendFeed.value) {
+        const cursor = friendNextCursor.value
+        const page = await getFriendTripLogFeed(cursor)
+        if (requestGeneration !== feedRequestGeneration) return
+        if (page.hasNext && (!page.nextCursor || page.nextCursor === cursor)) {
+          throw new Error('친구 피드 커서가 진행되지 않았습니다.')
         }
-
-        const newFriendLogs = (friendFeedResponse.content || []).filter(log => {
-          if (loadedLogIds.has(log.logId)) return false
-          loadedLogIds.add(log.logId)
-          return true
-        })
-
-        diaryEntries.value.push(...newFriendLogs)
-        friendNextCursor.value = friendFeedResponse.nextCursor
-        hasNextFriendFeed.value = Boolean(friendFeedResponse.hasNext && friendFeedResponse.nextCursor)
-
-        if (hasNextFriendFeed.value && newFriendLogs.length > 0) {
-          return
-        }
-      } catch (error) {
-        if (requestGeneration !== feedRequestGeneration) {
-          return
-        }
-        console.warn('친구 피드 로드 실패 (무시하고 전체 피드 진행):', error)
-        hasNextFriendFeed.value = false
+        friendNextCursor.value = page.nextCursor
+        hasNextFriendFeed.value = page.hasNext
+        if (appendLogs(page.content) && page.hasNext) return
+        if (page.hasNext) continue
       }
+
+      if (!hasNext.value) return
+      const cursor = nextCursor.value
+      const page = await getTripLogFeed(cursor)
+      if (requestGeneration !== feedRequestGeneration) return
+      if (page.hasNext && (page.nextCursor == null || page.nextCursor === cursor)) {
+        throw new Error('공개 피드 커서가 진행되지 않았습니다.')
+      }
+      nextCursor.value = page.nextCursor
+      hasNext.value = page.hasNext
+      if (appendLogs(page.content) || !page.hasNext) return
     }
-
-    if (!hasNext.value) return
-
-    const response = await getTripLogFeed({
-      cursor: nextCursor.value,
-      limit: 10
-    })
-
-    if (requestGeneration !== feedRequestGeneration) {
-      return
-    }
-
-    const newLogs = response.content.filter(log => {
-      if (loadedLogIds.has(log.logId)) return false
-      loadedLogIds.add(log.logId)
-      return true
-    })
-
-    diaryEntries.value.push(...newLogs)
-    nextCursor.value = response.nextCursor
-    hasNext.value = response.hasNext
-
   } catch (error) {
     if (requestGeneration === feedRequestGeneration) {
+      feedFailed.value = true
       console.error('피드 로딩 중 오류 발생: ', error)
     }
   } finally {
@@ -665,6 +646,8 @@ const loadMore = async () => {
 
 
 // Observer Logic
+watch(() => auth.isLoggedIn, () => { void handleFeedRefresh() })
+
 let observer: IntersectionObserver | null = null;
 
 onUnmounted(() => {
