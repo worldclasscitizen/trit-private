@@ -35,6 +35,6 @@
 
 - **양방향 친구 스키마**: `friendship` 테이블은 `(user_id_a, user_id_b)`, `(user_id_b, user_id_a)` 양방향 2행 저장 구조이므로 모든 조회·집계 쿼리는 복합 PK 선두 컬럼 단독 조건(`WHERE user_id_a = #{userId}`)만 사용합니다 (`OR` 조인 금지).
 - **인플루언서 임계치 일관성**: 인플루언서 분기 기준은 친구 수 **5,000명 이상**(`INFLUENCER_THRESHOLD = 5000`)이며, 코드·스크립트·문서·PR 설명 전반에서 동일한 수치를 유지합니다.
-- **피드 수화 일원화**: 피드 읽기 경로는 `SELECT COUNT(*)` 상관 서브쿼리 대신 ID 조회 후 `FeedCacheService.hydrateFeedLogs`(Memcached `MGET` + Redis Pipelining)를 통해 수화합니다.
+- **홈 피드 수화**: 기본 친구 피드와 공개 피드는 공개된 ID 및 본문 버전을 MySQL에서 읽고 `FeedCacheService.hydrateFeedLogs`로 조립한다. 비교 전략은 별도 경로다. 미스 시 `findLogsByIds`의 COUNT·EXISTS를 유지하며 본문과 이미지 조회 후 버전을 일괄 재검증한다.
 - **프론트엔드 불변 조건**: Vue 3 + TypeScript + Vite 기반 단일 파일 컴포넌트(`<script setup lang="ts">`)만 사용하며(React/JSX 금지), 기존 Vue Router 구조·Pinia 스토어 구조/타입·전체 페이지 레이아웃을 임의로 재구성하지 않습니다.
 - **주석 금지**: 신규·수정 코드 및 응답에 주석을 추가하지 않습니다.

@@ -20,7 +20,7 @@
    - 캐시 도입·변경 시 무효화(Eviction / Invalidation) 경로 누락 여부
    - 트랜잭션 경계, 중복 노출/유실, 상태 전이 엣지 케이스
 2. **성능·인프라 병목 관점**
-   - MySQL 인덱스 선두 컬럼(Leftmost Prefix) 준수 여부, `OR` 조인 및 `SELECT COUNT(*)` 상관 서브쿼리 금지
+   - MySQL 인덱스 선두 컬럼 준수 여부와 OR 조인·상관 집계의 실행 계획 및 호출 빈도 확인
    - N+1 쿼리, 불필요한 DB 커넥션 점유(Connection Holding), 톰캣 스레드 블로킹
    - Redis 싱글 스레드 블로킹(대규모 루프 명령 금지, Pipelining 청크 처리 확인), Memcached/Caffeine 메모리 상한(Bound) 및 TTL 확인
 3. **보안·권한·프론트엔드 규칙 관점**
@@ -30,7 +30,8 @@
 ### Stage 3. TRIT 도메인 불변 규칙 체크리스트 (Project Invariants)
 - [ ] `friendship` 양방향 2행 스키마에서 모든 조회·집계 쿼리가 `user_id_a = #{userId}` 선두 컬럼 단독 조건을 사용하는가?
 - [ ] 인플루언서 분기 기준이 `INFLUENCER_THRESHOLD = 5000`으로 코드·문서·PR 전반에 일관되게 유지되는가?
-- [ ] 피드 읽기 경로가 `FeedCacheService` 기반 Memcached + Redis 수화 파이프라인을 타며, MySQL 상관 서브쿼리를 유발하지 않는가?
+- [ ] 기본 친구·공개 피드가 공개 ID와 버전을 확인하고 같은 버전의 본문만 조립하는가? 미스 시 일괄 재검증과 기존 COUNT·EXISTS 비용을 비교 전략과 구분했는가?
+- [ ] 본문·이미지·공개 범위·위치 요약을 수정하는 모든 경로가 동일 트랜잭션에서 본문 버전을 올리는가?
 - [ ] `AGENTS.md`의 문서 지도에 따라 변경 내용과 연관된 프로젝트 문서(`PERFORMANCE_TUNING_PORTFOLIO.md`, 각 디렉터리 `README.md` 등)가 PR 내 커밋으로 함께 갱신되었는가?
 - [ ] 로컬 전용 미커밋 실험 파일(예: 임계치 스윕 벤치마크 코드)이 PR에 혼입되지 않았는가?
 - [ ] 코드 및 응답에 불필요한 주석이 추가되지 않았는가?

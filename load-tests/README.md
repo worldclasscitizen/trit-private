@@ -22,7 +22,7 @@
 - 두 홈 피드의 요청 크기는 서버에서 10개로 고정한다. 기존 스크립트의 `limit=10`은 결과에 영향을 주지 않는다.
 - 친구 피드는 인증이 필요하다. Redis 계열 전략의 `nextCursor`는 작성 시각과 게시글 ID를 점으로 연결한 문자열이다. 숫자로 변환하지 말고 그대로 전달한다. DB 비교 전략은 ID 문자열을 사용하며 공개 피드는 기존 숫자 ID를 유지한다.
 - 친구 피드가 비어도 `hasNext=true`이면 다음 커서를 따라간다. 동일 시각의 글은 Redis 멤버 문자열의 역순으로 정렬한다.
-- `hybrid-memcached`는 비어 있지 않은 후보 페이지마다 공개 상태 검증 SQL을 한 번 실행한다. 측정 시 캐시 적중률, 검증 쿼리 비용, 인증 실패율을 함께 기록한다.
+- 기본 친구 피드는 후보가 있으면 공개 상태와 버전을 한 번에 조회한다. 공개 피드는 후보 선정에 이 검사를 포함한다. 두 경로 모두 본문 또는 카운터 미스가 있으면 해당 ID만 한 번 더 일괄 검증한다. 비교할 때 공개 검사, 미스 조회와 재검증 횟수를 구분한다.
 
 ## 테스트 시나리오 구성
 
@@ -109,7 +109,7 @@ docker run --rm -i --net="host" grafana/k6 run -e FEED_TYPE=hybrid-memcached - <
 
 * **HikariCP 커넥션 풀 경합**
   * 메트릭: `hikaricp_connections_active`, `hikaricp_connections_pending`
-  * 점검 사항: 3초 주기 Write-Behind 스케줄러의 벌크 INSERT/DELETE 실행 및 캐시 미스 Fallback 시 50개 커넥션 대기열 발생 여부 확인
+  * 최대 커넥션 수 50은 풀의 용량이다. 3초 주기 Write-Behind와 캐시 미스 구간에서 사용 중인 커넥션(active), 대기 스레드(pending), 획득 시간을 각각 확인한다.
 
 * **Memcached 멀티스레드 캐시 적중률**
   * 메트릭: `memcached_commands_total{status="hit"}`, `memcached_commands_total{status="miss"}`
