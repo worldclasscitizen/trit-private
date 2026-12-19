@@ -128,6 +128,7 @@ CREATE TABLE `trip` (
   `start_date`     DATE,
   `end_date`       DATE,
   `visibility`     VARCHAR(20) NOT NULL DEFAULT 'PRIVATE' COMMENT "'PUBLIC' 또는 'PRIVATE'",
+  `location_summary` VARCHAR(255),
   `created_at`     DATETIME DEFAULT NOW(),
   `updated_at`     DATETIME,
   PRIMARY KEY (`id`),
@@ -162,6 +163,8 @@ CREATE TABLE `trip_item` (
 CREATE TABLE `trip_log` (
   `id`               BIGINT NOT NULL AUTO_INCREMENT,
   `trip_id`          BIGINT NOT NULL,
+  `visibility`       VARCHAR(20) NOT NULL DEFAULT 'PUBLIC',
+  `body_version`     BIGINT NOT NULL DEFAULT 1,
   `title`            VARCHAR(255) NOT NULL,
   `content`          TEXT COMMENT '마크다운 형식 본문. 이미지는 {{img_key}} 형태의 참조 키 사용',
   `location_summary` VARCHAR(255) COMMENT '장소 요약 (예: 서울시 or 서울시 강남구 or 서울시 강남구 역삼동)',

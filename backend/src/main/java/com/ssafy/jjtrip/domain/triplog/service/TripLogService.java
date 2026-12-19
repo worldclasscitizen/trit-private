@@ -20,6 +20,7 @@ import com.ssafy.jjtrip.domain.triplog.entity.TripLogVisibility;
 import com.ssafy.jjtrip.domain.triplog.exception.TripLogErrorCode;
 import com.ssafy.jjtrip.domain.triplog.exception.TripLogException;
 import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper;
+import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper.FeedRef;
 import com.ssafy.jjtrip.domain.user.service.UserValidateService;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -30,7 +31,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -138,9 +139,10 @@ public class TripLogService {
         List<Long> ids = page.stream().map(row -> Long.valueOf(row.member())).toList();
         List<TripLogFeedResponseDto> content;
         if (cached) {
-            var hydrated = feedCacheService.hydrateFeedLogs(ids, userId);
-            var visible = Set.copyOf(tripLogMapper.findVisibleLogIds(ids));
-            content = hydrated.stream().filter(log -> visible.contains(log.logId())).toList();
+            var visible = tripLogMapper.findVisibleFeedRefs(ids).stream()
+                    .collect(Collectors.toMap(FeedRef::logId, ref -> ref));
+            var ordered = ids.stream().map(visible::get).filter(Objects::nonNull).toList();
+            content = feedCacheService.hydrateFeedLogs(ordered, userId);
         } else {
             content = mapToTripLogFeedResponse(tripLogMapper.findLogsByIds(ids, userId));
         }
@@ -224,19 +226,15 @@ public class TripLogService {
 
     public SliceDto<TripLogFeedResponseDto> getTripLogFeed(Long cursor, int limit, Long memberId) {
         final int queryLimit = limit + 1;
-        List<Long> logIds = new ArrayList<>(tripLogMapper.findPublicTripLogIds(cursor, queryLimit));
-
-        boolean hasNext = logIds.size() > limit;
-        if (hasNext) {
-            logIds.remove(limit);
-        }
-
-        if (logIds.isEmpty()) {
+        List<FeedRef> refs = tripLogMapper.findPublicFeedRefs(cursor, queryLimit);
+        if (refs.isEmpty()) {
             return new SliceDto<>(Collections.emptyList(), null, false);
         }
 
-        Long nextCursor = logIds.get(logIds.size() - 1);
-        List<TripLogFeedResponseDto> tripLogs = feedCacheService.hydrateFeedLogs(logIds, memberId);
+        boolean hasNext = refs.size() > limit;
+        List<FeedRef> page = hasNext ? refs.subList(0, limit) : refs;
+        Long nextCursor = page.getLast().logId();
+        List<TripLogFeedResponseDto> tripLogs = feedCacheService.hydrateFeedLogs(page, memberId);
 
         return new SliceDto<>(tripLogs, nextCursor, hasNext);
     }
@@ -325,7 +323,6 @@ public class TripLogService {
         Trip trip = tripService.findTripById(updatedLog.getTripId());
         List<String> imageUrls = extractImageUrls(updatedLog.getContent());
         tripLogSearchService.saveTripLog(updatedLog, trip, imageUrls);
-        feedCacheService.evictBodyAfterCommit(logId);
     }
 
     private void processAndSaveImages(Long logId, Long userId, String content) {

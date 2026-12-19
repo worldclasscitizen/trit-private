@@ -18,7 +18,6 @@ import com.ssafy.jjtrip.domain.trip.exception.TripException;
 import com.ssafy.jjtrip.domain.trip.mapper.TripMapper;
 import com.ssafy.jjtrip.domain.triplog.entity.TripLog;
 import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper;
-import com.ssafy.jjtrip.domain.triplog.service.FeedCacheService;
 import java.util.Collections;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +34,6 @@ public class TripService {
     private final LocationSummaryService locationSummaryService;
     private final TripSearchService tripSearchService;
     private final TripLogMapper tripLogMapper;
-    private final FeedCacheService feedCacheService;
     private final TripLogSearchService tripLogSearchService;
     private final NotificationService notificationService;
 
@@ -116,6 +114,9 @@ public class TripService {
         if (requestDto.visibility() != null) trip.setVisibility(requestDto.visibility());
 
         tripMapper.update(trip);
+        if (requestDto.visibility() != null) {
+            tripLogMapper.advanceBodyVersionForTrip(tripId);
+        }
         
         List<TripItem> items = tripMapper.selectItemsWithSpotsByTripId(tripId);
         tripSearchService.saveTrip(trip, items);
@@ -123,7 +124,6 @@ public class TripService {
         // Sync associated logs to ES (e.g., when visibility changes)
         List<TripLog> tripLogs = tripLogMapper.findByTripId(tripId);
         for (TripLog log : tripLogs) {
-            if (requestDto.visibility() != null) feedCacheService.evictBodyAfterCommit(log.getId());
             List<String> imageUrls = extractImageUrls(log.getContent());
             tripLogSearchService.saveTripLog(log, trip, imageUrls);
         }
@@ -132,7 +132,6 @@ public class TripService {
     @Transactional
     public void deleteTrip(Long tripId, Long userId) {
         getTripForModification(tripId, userId);
-        tripLogMapper.findByTripId(tripId).forEach(log -> feedCacheService.evictBodyAfterCommit(log.getId()));
         tripMapper.delete(tripId);
         tripSearchService.deleteTrip(tripId);
     }

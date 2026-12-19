@@ -1,0 +1,1 @@
+ALTER TABLE trip_log ADD COLUMN body_version BIGINT NOT NULL DEFAULT 1;

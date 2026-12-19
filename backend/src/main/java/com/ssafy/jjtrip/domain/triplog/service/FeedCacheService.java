@@ -6,6 +6,7 @@ import com.ssafy.jjtrip.common.util.RedisUtil;
 import com.ssafy.jjtrip.domain.triplog.dto.response.TripLogFeedResponseDto;
 import com.ssafy.jjtrip.domain.triplog.dto.response.TripLogImageResponseDto;
 import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper;
+import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper.FeedRef;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,8 +19,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @Service
@@ -55,14 +54,20 @@ public class FeedCacheService {
             String profileImageUrl
     ) {}
 
-    public List<TripLogFeedResponseDto> hydrateFeedLogs(List<Long> logIds, Long memberId) {
-        if (logIds == null || logIds.isEmpty()) {
+    private static String bodyKey(FeedRef ref) {
+        return POST_ENTITY_KEY_PREFIX + ref.logId() + ":v" + ref.bodyVersion();
+    }
+
+    public List<TripLogFeedResponseDto> hydrateFeedLogs(List<FeedRef> refs, Long memberId) {
+        if (refs.isEmpty()) {
             return Collections.emptyList();
         }
 
+        List<Long> logIds = refs.stream().map(FeedRef::logId).toList();
+        Map<Long, FeedRef> byId = refs.stream().collect(Collectors.toMap(FeedRef::logId, ref -> ref));
         List<String> firstBatchKeys = new ArrayList<>(logIds.size() * 3);
         for (Long logId : logIds) {
-            firstBatchKeys.add(POST_ENTITY_KEY_PREFIX + logId);
+            firstBatchKeys.add(bodyKey(byId.get(logId)));
             firstBatchKeys.add(LIKE_COUNT_KEY_PREFIX + logId);
             firstBatchKeys.add(COMMENT_COUNT_KEY_PREFIX + logId);
         }
@@ -78,7 +83,7 @@ public class FeedCacheService {
         List<Long> missedLogIds = new ArrayList<>();
 
         for (Long logId : logIds) {
-            Object rawPost = firstMget.get(POST_ENTITY_KEY_PREFIX + logId);
+            Object rawPost = firstMget.get(bodyKey(byId.get(logId)));
             Object rawLikes = firstMget.get(LIKE_COUNT_KEY_PREFIX + logId);
             Object rawComments = firstMget.get(COMMENT_COUNT_KEY_PREFIX + logId);
 
@@ -108,7 +113,11 @@ public class FeedCacheService {
                             )
                     ));
 
+            Set<FeedRef> current = Set.copyOf(tripLogMapper.findVisibleFeedRefs(missedLogIds));
             for (TripLogFeedResponseDto.FeedData data : dbFeeds) {
+                if (!current.contains(byId.get(data.logId()))) {
+                    continue;
+                }
                 List<TripLogImageResponseDto> images = imagesByLogId.getOrDefault(data.logId(), Collections.emptyList());
                 CachedPostEntity entity = new CachedPostEntity(
                         data.logId(),
@@ -131,7 +140,7 @@ public class FeedCacheService {
                 authorMap.put(data.authorId(), profile);
                 likedMap.put(data.logId(), data.liked());
 
-                serializeAndSet(POST_ENTITY_KEY_PREFIX + data.logId(), entity);
+                serializeAndSet(bodyKey(byId.get(data.logId())), entity);
                 serializeAndSet(USER_PROFILE_KEY_PREFIX + data.authorId(), profile);
                 memcachedUtil.set(LIKE_COUNT_KEY_PREFIX + data.logId(), DEFAULT_TTL_SECONDS, String.valueOf(data.likeCount()));
                 memcachedUtil.set(COMMENT_COUNT_KEY_PREFIX + data.logId(), DEFAULT_TTL_SECONDS, String.valueOf(data.commentCount()));
@@ -261,17 +270,7 @@ public class FeedCacheService {
         }
     }
 
-    public void evictBodyAfterCommit(Long logId) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                memcachedUtil.delete(POST_ENTITY_KEY_PREFIX + logId);
-            }
-        });
-    }
-
     public void evictPostEntity(Long logId) {
-        memcachedUtil.delete(POST_ENTITY_KEY_PREFIX + logId);
         memcachedUtil.delete(LIKE_COUNT_KEY_PREFIX + logId);
         memcachedUtil.delete(COMMENT_COUNT_KEY_PREFIX + logId);
         redisUtil.delete(LIKED_USERS_KEY_PREFIX + logId);
