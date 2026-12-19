@@ -114,6 +114,9 @@ public class TripService {
         if (requestDto.visibility() != null) trip.setVisibility(requestDto.visibility());
 
         tripMapper.update(trip);
+        if (requestDto.visibility() != null) {
+            tripLogMapper.advanceBodyVersionForTrip(tripId);
+        }
         
         List<TripItem> items = tripMapper.selectItemsWithSpotsByTripId(tripId);
         tripSearchService.saveTrip(trip, items);

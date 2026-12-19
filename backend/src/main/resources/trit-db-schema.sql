@@ -187,6 +187,7 @@ CREATE TABLE `trip_day_memo` (
 CREATE TABLE `trip_log` (
   `id`               BIGINT NOT NULL AUTO_INCREMENT,
   `trip_id`          BIGINT NOT NULL,
+  `body_version`     BIGINT NOT NULL DEFAULT 1,
   `title`            VARCHAR(255) NOT NULL,
   `content`          TEXT COMMENT '마크다운 형식 본문. 이미지는 {{img_key}} 형태의 참조 키 사용',
   `visibility`       VARCHAR(20) NOT NULL DEFAULT 'PUBLIC' COMMENT "'PUBLIC' 또는 'PRIVATE'",

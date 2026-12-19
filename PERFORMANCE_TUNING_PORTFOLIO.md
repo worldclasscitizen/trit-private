@@ -85,8 +85,20 @@
       * Redis: 타임라인 ID 정렬, 순서 유지, 병합 전담 (작고 빠른 롱 정수형 ID 집합).
       * Memcached: 멀티스레드 기반 메모리 캐시로서 게시글 본문 엔티티(TripLogResponseDto) 수화 전담 (Key-Value 단순 조회 최적화).
   * **성과**:
-    * 타임라인 조회부터 본문 수화까지 모든 읽기 경로에서 MySQL 조회가 0회로 격리됨.
+    * 캐시 적중 시 본문 상세 조회를 생략한다. 전체 DB 접근 횟수와 다음 개선율은 재검증 대상이다.
     * 읽기 부하 테스트 기준 p95 응답 지연 시간: 162.00ms ➔ 76.00ms (-53.1% 단축).
+
+* **6단계: 홈 피드 읽기 경로 일원화 및 친구→전체 공개 피드 커서 전환 정합성 확립 (PR #28)**
+  * **발견된 실서비스 괴리**:
+    * 백엔드 친구 피드 엔드포인트(`GET /trip-logs/feed/friends`)의 기본 `type` 파라미터가 초기 `redis`로 남아 있어, 파라미터 없이 호출하는 프론트엔드가 최종 `hybrid-memcached` 파이프라인을 타지 못하고 있었음.
+    * 프론트엔드(`HomeView.vue`)가 친구 피드를 `cursor` 없이 최초 1회(최대 10건)만 조회한 뒤 곧바로 전체 공개 피드로 전환하여, 최근 3일 내 친구 게시글이 10건을 넘을 경우 11번째 이후 친구 게시글이 누락되었음.
+    * 친구 피드 소진 이후 호출되는 전체 공개 피드(`GET /trip-logs/feed`)가 여전히 행마다 `SELECT COUNT(*)` 및 `EXISTS` 상관 서브쿼리를 실행하는 구형 쿼리(`findTripLogFeed`)를 사용하여 RDBMS 부하가 잔존했음.
+  * **해결책**:
+    * 기본 친구 피드는 Redis 순서를 보존하며 공개된 ID와 버전을 조회한다. 전체 공개 피드는 `findPublicFeedRefs`에서 같은 정보를 조회하고 두 경로 모두 `FeedCacheService.hydrateFeedLogs`로 조립한다.
+    * 프론트엔드에서 최근 3일 친구 피드의 `hasNext`가 `false`가 될 때까지 커서 페이징으로 모두 소진한 뒤 전체 공개 피드로 자연스럽게 전환하도록 개선하고, 새로고침 시 요청 세대(`feedRequestGeneration`) 검증을 추가해 이전 진행 중 응답으로 인한 목록 오염을 차단.
+    * 같은 시각에 작성된 글은 Redis의 동점 정렬 순서에 맞춰 ID 문자열 내림차순으로 구분한다. 반환할 본문이 없는 페이지에서도 마지막으로 소비한 후보의 커서를 유지한다.
+    * MySQL에서 여행과 기록의 공개 상태를 검사하고 본문 버전별로 Memcached 키를 분리한다. 미스 시 본문과 이미지 조회가 끝난 뒤 일괄 재검증한다. 이전 키는 만료까지 남을 수 있다. 추가 쿼리와 메모리 비용은 아직 측정하지 않았다.
+    * 캐시 미스 시 상세 조회의 상관 집계는 유지했다. 동일한 데이터와 캐시 적중률을 맞춘 뒤 일괄 집계 방식과 비교할 예정이다.
 
 ---
 
@@ -162,7 +174,7 @@
     * **근본 원인 규명**:
       * 하이브리드 피드 구조상, 일반 친구 글과 인플루언서 글을 병합하기 위해 피드 조회 진입 시마다 FriendService.getInfluencerFriendIds(userId, threshold)를 호출.
       * 이 메서드는 MySQL에서 아래 쿼리를 실시간 실행:
-        `SELECT f.user_id_b FROM friendship f JOIN user_profile p ON f.user_id_b = p.user_id WHERE f.user_id_a = ? AND p.followers_count >= ?`
+        `SELECT f.user_id_b FROM friendship f JOIN user_profile up ON f.user_id_b = up.user_id WHERE f.user_id_a = ? AND up.friends_count >= ?`
       * 1,050명의 가상 사용자가 3번씩 스크롤을 내리면서 단 4분 만에 **24,478회의 불필요한 인플루언서 친구 조회 DB 쿼리**가 쏟아짐.
       * 이 반복 쿼리들이 당시 30개로 설정된 HikariCP 커넥션을 독점했고, 댓글 작성 및 여행 생성 등 진짜 DB에 기록해야 하는 트랜잭션들이 커넥션을 얻지 못하고 대기 큐에서 최대 12초 동안 멈춰 서는 현상 발생.
 

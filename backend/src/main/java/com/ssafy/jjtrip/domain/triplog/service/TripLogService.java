@@ -20,21 +20,22 @@ import com.ssafy.jjtrip.domain.triplog.entity.TripLogVisibility;
 import com.ssafy.jjtrip.domain.triplog.exception.TripLogErrorCode;
 import com.ssafy.jjtrip.domain.triplog.exception.TripLogException;
 import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper;
+import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper.FeedRef;
 import com.ssafy.jjtrip.domain.user.service.UserValidateService;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -94,134 +95,95 @@ public class TripLogService {
         return new TripLogCreateResponseDto(savedTripLog.getId());
     }
 
-    public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeed(Long userId, Long cursor, int limit, Long memberId, String type) {
-        if ("db".equalsIgnoreCase(type)) {
-            return getFriendTripLogFeedFromDb(userId, cursor, limit, memberId);
-        }
-        if ("db-optimized".equalsIgnoreCase(type)) {
-            return getFriendTripLogFeedOptimized(userId, cursor, limit, memberId);
-        }
-        if ("hybrid".equalsIgnoreCase(type)) {
-            return getFriendTripLogFeedHybrid(userId, cursor, limit, memberId);
-        }
-        if ("hybrid-memcached".equalsIgnoreCase(type)) {
-            return getFriendTripLogFeedHybridMemcached(userId, cursor, limit, memberId);
-        }
-        return getFriendTripLogFeedFromRedis(userId, cursor, limit, memberId);
+    public record FriendPage(List<TripLogFeedResponseDto> content, String nextCursor, boolean hasNext) {}
+
+    private static boolean databaseFeed(String type) {
+        return "db".equalsIgnoreCase(type) || "db-optimized".equalsIgnoreCase(type);
     }
 
-    public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeedHybridMemcached(Long userId, Long cursor, int limit, Long memberId) {
-        String userTimelineKey = TIMELINE_KEY_PREFIX + userId;
-
-        long nowMs = System.currentTimeMillis();
-        long minScore = nowMs - Duration.ofDays(FRIEND_FEED_DAYS_THRESHOLD).toMillis();
-        long maxScore = (cursor == null) ? Long.MAX_VALUE : cursor - 1;
-
-        int queryLimit = limit + 1;
-
-        List<ZSetOperations.TypedTuple<String>> mergedTuples = new ArrayList<>();
-
-        Set<ZSetOperations.TypedTuple<String>> userTuples =
-                redisUtil.zrevrangeByScoreWithScores(userTimelineKey, minScore, maxScore, 0, queryLimit);
-        if (userTuples != null && !userTuples.isEmpty()) {
-            mergedTuples.addAll(userTuples);
+    public static boolean validFriendCursor(String cursor, String type) {
+        if (cursor == null) return true;
+        if (!cursor.matches("[0-9]{1,19}([.][1-9][0-9]{0,18})?")) return false;
+        try {
+            int dot = cursor.indexOf('.');
+            if (dot < 0) return Long.parseLong(cursor) > 0;
+            return !databaseFeed(type) && Long.parseLong(cursor.substring(0, dot)) > 0
+                    && Long.parseLong(cursor.substring(dot + 1)) > 0;
+        } catch (NumberFormatException invalid) {
+            return false;
         }
-
-        List<Long> influencerFriendIds = friendService.getInfluencerFriendIds(userId, INFLUENCER_THRESHOLD);
-        mergeInfluencerTimelines(influencerFriendIds, minScore, maxScore, queryLimit, mergedTuples);
-
-        if (mergedTuples.isEmpty()) {
-            return new SliceDto<>(Collections.emptyList(), null, false);
-        }
-
-        Map<String, ZSetOperations.TypedTuple<String>> deduplicated = new LinkedHashMap<>();
-        for (ZSetOperations.TypedTuple<String> tuple : mergedTuples) {
-            if (tuple.getValue() != null) {
-                deduplicated.putIfAbsent(tuple.getValue(), tuple);
-            }
-        }
-
-        List<ZSetOperations.TypedTuple<String>> sortedTuples = new ArrayList<>(deduplicated.values());
-        sortedTuples.sort((t1, t2) -> {
-            double s1 = (t1.getScore() != null) ? t1.getScore() : 0.0;
-            double s2 = (t2.getScore() != null) ? t2.getScore() : 0.0;
-            return Double.compare(s2, s1);
-        });
-
-        boolean hasNext = sortedTuples.size() > limit;
-        if (hasNext) {
-            sortedTuples = sortedTuples.subList(0, limit);
-        }
-
-        Long nextCursor = sortedTuples.isEmpty()
-                ? null
-                : sortedTuples.get(sortedTuples.size() - 1).getScore().longValue();
-
-        List<Long> logIds = sortedTuples.stream()
-                .map(t -> Long.valueOf(t.getValue()))
-                .toList();
-
-        List<TripLogFeedResponseDto> tripLogs = feedCacheService.hydrateFeedLogs(logIds, memberId);
-
-        return new SliceDto<>(tripLogs, nextCursor, hasNext);
     }
 
-    public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeedHybrid(Long userId, Long cursor, int limit, Long memberId) {
-        String userTimelineKey = TIMELINE_KEY_PREFIX + userId;
-
-        long nowMs = System.currentTimeMillis();
-        long minScore = nowMs - Duration.ofDays(FRIEND_FEED_DAYS_THRESHOLD).toMillis();
-        long maxScore = (cursor == null) ? Long.MAX_VALUE : cursor - 1;
-
-        int queryLimit = limit + 1;
-
-        List<ZSetOperations.TypedTuple<String>> mergedTuples = new ArrayList<>();
-
-        Set<ZSetOperations.TypedTuple<String>> userTuples =
-                redisUtil.zrevrangeByScoreWithScores(userTimelineKey, minScore, maxScore, 0, queryLimit);
-        if (userTuples != null && !userTuples.isEmpty()) {
-            mergedTuples.addAll(userTuples);
+    public FriendPage getFriendTripLogFeed(Long userId, String cursor, int limit, String type) {
+        if (databaseFeed(type)) {
+            Long id = cursor == null ? null : Long.valueOf(cursor);
+            var page = "db".equalsIgnoreCase(type)
+                    ? getFriendTripLogFeedFromDb(userId, id, limit, userId)
+                    : getFriendTripLogFeedOptimized(userId, id, limit, userId);
+            return new FriendPage(page.content(), page.nextCursor() == null ? null : page.nextCursor().toString(), page.hasNext());
         }
 
-        List<Long> influencerFriendIds = friendService.getInfluencerFriendIds(userId, INFLUENCER_THRESHOLD);
-        mergeInfluencerTimelines(influencerFriendIds, minScore, maxScore, queryLimit, mergedTuples);
-
-        if (mergedTuples.isEmpty()) {
-            return new SliceDto<>(Collections.emptyList(), null, false);
+        boolean cached = "hybrid-memcached".equalsIgnoreCase(type);
+        List<String> keys = new ArrayList<>();
+        keys.add(TIMELINE_KEY_PREFIX + userId);
+        if (cached || "hybrid".equalsIgnoreCase(type)) {
+            friendService.getInfluencerFriendIds(userId, INFLUENCER_THRESHOLD)
+                    .forEach(id -> keys.add(INFLUENCER_TIMELINE_KEY_PREFIX + id));
         }
 
-        Map<String, ZSetOperations.TypedTuple<String>> deduplicated = new LinkedHashMap<>();
-        for (ZSetOperations.TypedTuple<String> tuple : mergedTuples) {
-            if (tuple.getValue() != null) {
-                deduplicated.putIfAbsent(tuple.getValue(), tuple);
+        long min = System.currentTimeMillis() - Duration.ofDays(FRIEND_FEED_DAYS_THRESHOLD).toMillis();
+        List<Position> rows = readPage(keys, min, cursor, limit + 1);
+        if (rows.isEmpty()) return new FriendPage(List.of(), null, false);
+        boolean more = rows.size() > limit;
+        List<Position> page = rows.subList(0, Math.min(limit, rows.size()));
+        List<Long> ids = page.stream().map(row -> Long.valueOf(row.member())).toList();
+        List<TripLogFeedResponseDto> content;
+        if (cached) {
+            var visible = tripLogMapper.findVisibleFeedRefs(ids).stream()
+                    .collect(Collectors.toMap(FeedRef::logId, ref -> ref));
+            var ordered = ids.stream().map(visible::get).filter(Objects::nonNull).toList();
+            content = feedCacheService.hydrateFeedLogs(ordered, userId);
+        } else {
+            content = mapToTripLogFeedResponse(tripLogMapper.findLogsByIds(ids, userId));
+        }
+        Position last = page.getLast();
+        return new FriendPage(content, last.time() + "." + last.member(), more);
+    }
+
+    record Position(long time, String member) {}
+
+    List<Position> readPage(List<String> keys, long min, String cursor, int count) {
+        int dot = cursor == null ? -1 : cursor.indexOf('.');
+        long max = cursor == null ? Long.MAX_VALUE : dot < 0
+                ? Long.parseLong(cursor) - 1 : Long.parseLong(cursor.substring(0, dot));
+        if (max < min) return List.of();
+        String lastMember = dot < 0 ? null : cursor.substring(dot + 1);
+        Map<String, Position> candidates = new HashMap<>();
+        long offset = 0;
+        while (!keys.isEmpty()) {
+            var batches = redisUtil.zrevrangeByScoreWithScoresPipelined(keys, min, max, offset, count);
+            if (batches.size() != keys.size()) throw new IllegalStateException("Incomplete timeline batch");
+            List<String> retry = new ArrayList<>();
+            for (int i = 0; i < keys.size(); i++) {
+                var batch = batches.get(i);
+                boolean skipped = false;
+                for (var tuple : batch) {
+                    String member = tuple.getValue();
+                    long time = tuple.getScore().longValue();
+                    if (lastMember != null && time == max && member.compareTo(lastMember) >= 0) {
+                        skipped = true;
+                        continue;
+                    }
+                    candidates.putIfAbsent(member, new Position(time, member));
+                }
+                if (skipped && batch.size() == count) retry.add(keys.get(i));
             }
+            keys = retry;
+            offset += count;
         }
-
-        List<ZSetOperations.TypedTuple<String>> sortedTuples = new ArrayList<>(deduplicated.values());
-        sortedTuples.sort((t1, t2) -> {
-            double s1 = (t1.getScore() != null) ? t1.getScore() : 0.0;
-            double s2 = (t2.getScore() != null) ? t2.getScore() : 0.0;
-            return Double.compare(s2, s1);
-        });
-
-        boolean hasNext = sortedTuples.size() > limit;
-        if (hasNext) {
-            sortedTuples = sortedTuples.subList(0, limit);
-        }
-
-        Long nextCursor = sortedTuples.isEmpty()
-                ? null
-                : sortedTuples.get(sortedTuples.size() - 1).getScore().longValue();
-
-        List<Long> logIds = sortedTuples.stream()
-                .map(t -> Long.valueOf(t.getValue()))
-                .toList();
-
-        List<TripLogFeedResponseDto.FeedData> tripLogsData = tripLogMapper.findLogsByIds(logIds, memberId);
-
-        List<TripLogFeedResponseDto> tripLogs = mapToTripLogFeedResponse(tripLogsData);
-
-        return new SliceDto<>(tripLogs, nextCursor, hasNext);
+        return candidates.values().stream()
+                .sorted(Comparator.comparingLong(Position::time).thenComparing(Position::member).reversed())
+                .limit(count).toList();
     }
 
     public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeedOptimized(Long userId, Long cursor, int limit, Long memberId) {
@@ -237,44 +199,6 @@ public class TripLogService {
         if (!tripLogsData.isEmpty()) {
             nextCursor = tripLogsData.get(tripLogsData.size() - 1).logId();
         }
-
-        List<TripLogFeedResponseDto> tripLogs = mapToTripLogFeedResponse(tripLogsData);
-
-        return new SliceDto<>(tripLogs, nextCursor, hasNext);
-    }
-
-    public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeedFromRedis(Long userId, Long cursor, int limit, Long memberId) {
-        String timelineKey = TIMELINE_KEY_PREFIX + userId;
-
-        long nowMs = System.currentTimeMillis();
-        long minScore = nowMs - Duration.ofDays(FRIEND_FEED_DAYS_THRESHOLD).toMillis();
-        long maxScore = (cursor == null) ? Long.MAX_VALUE : cursor - 1;
-
-        int queryLimit = limit + 1;
-
-        Set<ZSetOperations.TypedTuple<String>> tuples =
-                redisUtil.zrevrangeByScoreWithScores(timelineKey, minScore, maxScore, 0, queryLimit);
-
-        if (tuples == null || tuples.isEmpty()) {
-            return new SliceDto<>(Collections.emptyList(), null, false);
-        }
-
-        List<ZSetOperations.TypedTuple<String>> tupleList = new ArrayList<>(tuples);
-
-        boolean hasNext = tupleList.size() > limit;
-        if (hasNext) {
-            tupleList = tupleList.subList(0, limit);
-        }
-
-        Long nextCursor = tupleList.isEmpty()
-                ? null
-                : tupleList.get(tupleList.size() - 1).getScore().longValue();
-
-        List<Long> logIds = tupleList.stream()
-                .map(t -> Long.valueOf(t.getValue()))
-                .toList();
-
-        List<TripLogFeedResponseDto.FeedData> tripLogsData = tripLogMapper.findLogsByIds(logIds, memberId);
 
         List<TripLogFeedResponseDto> tripLogs = mapToTripLogFeedResponse(tripLogsData);
 
@@ -302,19 +226,15 @@ public class TripLogService {
 
     public SliceDto<TripLogFeedResponseDto> getTripLogFeed(Long cursor, int limit, Long memberId) {
         final int queryLimit = limit + 1;
-        List<TripLogFeedResponseDto.FeedData> tripLogsData = tripLogMapper.findTripLogFeed(cursor, queryLimit, memberId);
-
-        boolean hasNext = tripLogsData.size() > limit;
-        if (hasNext) {
-            tripLogsData.remove(limit);
+        List<FeedRef> refs = tripLogMapper.findPublicFeedRefs(cursor, queryLimit);
+        if (refs.isEmpty()) {
+            return new SliceDto<>(Collections.emptyList(), null, false);
         }
 
-        Long nextCursor = null;
-        if (!tripLogsData.isEmpty()) {
-            nextCursor = tripLogsData.get(tripLogsData.size() - 1).logId();
-        }
-
-        List<TripLogFeedResponseDto> tripLogs = mapToTripLogFeedResponse(tripLogsData);
+        boolean hasNext = refs.size() > limit;
+        List<FeedRef> page = hasNext ? refs.subList(0, limit) : refs;
+        Long nextCursor = page.getLast().logId();
+        List<TripLogFeedResponseDto> tripLogs = feedCacheService.hydrateFeedLogs(page, memberId);
 
         return new SliceDto<>(tripLogs, nextCursor, hasNext);
     }
@@ -403,7 +323,6 @@ public class TripLogService {
         Trip trip = tripService.findTripById(updatedLog.getTripId());
         List<String> imageUrls = extractImageUrls(updatedLog.getContent());
         tripLogSearchService.saveTripLog(updatedLog, trip, imageUrls);
-        feedCacheService.evictPostEntity(logId);
     }
 
     private void processAndSaveImages(Long logId, Long userId, String content) {
@@ -485,27 +404,5 @@ public class TripLogService {
                 .toList();
 
         redisUtil.zaddPipelined(timelineKeys, String.valueOf(logId), score);
-    }
-
-    private void mergeInfluencerTimelines(
-            List<Long> influencerFriendIds,
-            double minScore,
-            double maxScore,
-            int queryLimit,
-            List<ZSetOperations.TypedTuple<String>> targetList
-    ) {
-        if (influencerFriendIds == null || influencerFriendIds.isEmpty()) {
-            return;
-        }
-        List<String> influencerKeys = influencerFriendIds.stream()
-                .map(id -> INFLUENCER_TIMELINE_KEY_PREFIX + id)
-                .toList();
-        List<Set<ZSetOperations.TypedTuple<String>>> pipelinedTuples =
-                redisUtil.zrevrangeByScoreWithScoresPipelined(influencerKeys, minScore, maxScore, 0, queryLimit);
-        for (Set<ZSetOperations.TypedTuple<String>> tuples : pipelinedTuples) {
-            if (tuples != null && !tuples.isEmpty()) {
-                targetList.addAll(tuples);
-            }
-        }
     }
 }

@@ -84,25 +84,27 @@ public class TripLogController {
         return ResponseEntity.ok(tripLogService.getTripLogsBySpot(spotId, cursor, limit, memberId));
     }
 
+    private static final int FEED_SIZE = 10;
+
     @GetMapping("/feed")
     public ResponseEntity<SliceDto<TripLogFeedResponseDto>> getTripLogFeed(
             @RequestParam(required = false) Long cursor,
-            @RequestParam(defaultValue = "10") int limit,
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
         final Long memberId = (userDetails != null) ? userDetails.getUser().getId() : null;
-        return ResponseEntity.ok(tripLogService.getTripLogFeed(cursor, limit, memberId));
+        return ResponseEntity.ok(tripLogService.getTripLogFeed(cursor, FEED_SIZE, memberId));
     }
 
     @GetMapping("/feed/friends")
-    public ResponseEntity<SliceDto<TripLogFeedResponseDto>> getFriendTripLogFeed(
-            @RequestParam(required = false) Long cursor,
-            @RequestParam(defaultValue = "10") int limit,
-            @RequestParam(defaultValue = "redis") String type,
+    public ResponseEntity<TripLogService.FriendPage> getFriendTripLogFeed(
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "hybrid-memcached") String type,
             @AuthenticationPrincipal CustomUserDetails userDetails
     ) {
+        if (userDetails == null) return ResponseEntity.status(401).build();
+        if (!TripLogService.validFriendCursor(cursor, type)) return ResponseEntity.badRequest().build();
         Long userId = userDetails.getUser().getId();
-        return ResponseEntity.ok(tripLogService.getFriendTripLogFeed(userId, cursor, limit, userId, type));
+        return ResponseEntity.ok(tripLogService.getFriendTripLogFeed(userId, cursor, FEED_SIZE, type));
     }
 
     @GetMapping("/{logId}")

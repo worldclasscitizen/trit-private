@@ -13,9 +13,16 @@
 2. **양방향 최적화 DB Pull (`FEED_TYPE=db-optimized`)**: 양방향 친구 관계 및 단일 복합 인덱스 스캔 조회
 3. **순수 Redis Push (`FEED_TYPE=redis`)**: Pipelined ZADD 기반의 모든 친구 타임라인 전송
 4. **인플루언서 하이브리드 (`FEED_TYPE=hybrid`)**: 친구 수 5,000명 미만 일반 사용자는 Redis Push, 5,000명 이상 인플루언서는 Redis Pull 격리 후 100개 단위 Redis Pipelining 일괄 조회 및 인메모리 병합
-5. **Meta 스타일 하이브리드 + Memcached (`FEED_TYPE=hybrid-memcached`)**: 타임라인 인덱스는 100개 단위 Redis Pipelining 하이브리드(Push+Pull)로 조합하고, 게시물 본문·작성자 프로필·실시간 카운터는 정규화된 Memcached 멀티스레드 캐시(`MGET`) 및 Redis Set 파이프라인으로 조립(Hydration)하여 MySQL 조회 부하를 최소화
+5. **Meta 스타일 하이브리드 + Memcached (`FEED_TYPE=hybrid-memcached`, 실서비스 기본값)**: 타임라인 인덱스는 100개 단위 Redis Pipelining 하이브리드(Push+Pull)로 조합하고, 게시물 본문·작성자 프로필·실시간 카운터는 정규화된 Memcached 멀티스레드 캐시(`MGET`) 및 Redis Set 파이프라인으로 조립(Hydration)하여 MySQL 조회 부하를 최소화 (`GET /trip-logs/feed/friends` 기본 전략이며, 친구 피드 소진 후 이어지는 전체 공개 피드 `GET /trip-logs/feed` 역시 동일한 `FeedCacheService` 수화 파이프라인 공유)
 
 ---
+
+## 홈 피드 페이징과 측정 조건
+
+- 두 홈 피드의 요청 크기는 서버에서 10개로 고정한다. 기존 스크립트의 `limit=10`은 결과에 영향을 주지 않는다.
+- 친구 피드는 인증이 필요하다. Redis 계열 전략의 `nextCursor`는 작성 시각과 게시글 ID를 점으로 연결한 문자열이다. 숫자로 변환하지 말고 그대로 전달한다. DB 비교 전략은 ID 문자열을 사용하며 공개 피드는 기존 숫자 ID를 유지한다.
+- 친구 피드가 비어도 `hasNext=true`이면 다음 커서를 따라간다. 동일 시각의 글은 Redis 멤버 문자열의 역순으로 정렬한다.
+- 기본 친구 피드는 후보가 있으면 공개 상태와 버전을 한 번에 조회한다. 공개 피드는 후보 선정에 이 검사를 포함한다. 두 경로 모두 본문 또는 카운터 미스가 있으면 해당 ID만 한 번 더 일괄 검증한다. 비교할 때 공개 검사, 미스 조회와 재검증 횟수를 구분한다.
 
 ## 테스트 시나리오 구성
 
@@ -98,11 +105,11 @@ docker run --rm -i --net="host" grafana/k6 run -e FEED_TYPE=hybrid-memcached - <
 
 * **Tomcat 워커 스레드 풀 점유율**
   * 메트릭: `tomcat_threads_busy_threads{name="http-nio-8080"}`, `tomcat_threads_current_threads{name="http-nio-8080"}`
-  * 점검 사항: 헤비 팔로워 피드 조합 지연 시 톰캣 200개 스레드가 고갈되어 일반 요청 큐잉 지연이 발생하는지 확인
+  * 점검 사항: 헤비 팔로워 피드 조합 지연 시 톰캣 최대 500개 스레드가 고갈되어 일반 요청 큐잉 지연이 발생하는지 확인
 
 * **HikariCP 커넥션 풀 경합**
   * 메트릭: `hikaricp_connections_active`, `hikaricp_connections_pending`
-  * 점검 사항: 3초 주기 Write-Behind 스케줄러의 벌크 INSERT/DELETE 실행 및 캐시 미스 Fallback 시 10개 커넥션 대기열 발생 여부 확인
+  * 최대 커넥션 수 50은 풀의 용량이다. 3초 주기 Write-Behind와 캐시 미스 구간에서 사용 중인 커넥션(active), 대기 스레드(pending), 획득 시간을 각각 확인한다.
 
 * **Memcached 멀티스레드 캐시 적중률**
   * 메트릭: `memcached_commands_total{status="hit"}`, `memcached_commands_total{status="miss"}`

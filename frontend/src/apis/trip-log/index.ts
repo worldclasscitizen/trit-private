@@ -96,43 +96,22 @@ export const getTripLogLikeStatus = async (logId: number): Promise<TripLogLikeRe
 }
 
 
-interface GetTripLogFeedParams {
-  cursor?: number | null; // optional, 첫 요청 시 null
-  limit?: number;
-}
-
-/**
- * 여행 로그 피드를 조회하는 API 함수 (무한 스크롤)
- * @param params.cursor 다음 페이지를 위한 커서 값
- * @param params.limit 페이지 당 항목 수 (기본 10)
- * @returns {Promise<GetTripLogFeedResponseDto>}
- */
-export async function getTripLogFeed(
-  params: GetTripLogFeedParams,
-): Promise<TripLogFeedResponseDto> {
-  // cursor가 null이면 쿼리 파라미터에서 제외 (첫 페이지 요청)
-  const cursorParam = params.cursor !== null && params.cursor !== undefined
-    ? { cursor: params.cursor }
-    : {};
-
+export async function getTripLogFeed(cursor: number | null): Promise<TripLogFeedResponseDto> {
   const response = await apiClient.get<TripLogFeedResponseDto>('/trip-logs/feed', {
-    params: {
-      ...cursorParam,
-      limit: params.limit ?? 10,
-    },
-  });
-
-  return response.data;
+    params: { cursor: cursor ?? undefined },
+  })
+  return response.data
 }
 
-/**
- * 친구들의 여행 로그 피드를 조회하는 API 함수 (최근 3일)
- * @returns {Promise<TripLogFeedResponseDto>}
- */
-export async function getFriendTripLogFeed(): Promise<TripLogFeedResponseDto> {
-  const response = await apiClient.get<TripLogFeedResponseDto>('/trip-logs/feed/friends');
-  return response.data;
+type FriendFeedPage = Omit<TripLogFeedResponseDto, 'nextCursor'> & { nextCursor: string | null }
+
+export async function getFriendTripLogFeed(cursor: string | null): Promise<FriendFeedPage> {
+  const response = await apiClient.get<FriendFeedPage>('/trip-logs/feed/friends', {
+    params: { cursor: cursor ?? undefined },
+  })
+  return response.data
 }
+
 
 /**
  * 특정 장소(spotId)와 관련된 여행 로그 목록을 조회합니다.

@@ -4,6 +4,7 @@ import com.ssafy.jjtrip.domain.trip.entity.TripItem;
 import com.ssafy.jjtrip.domain.trip.exception.TripErrorCode;
 import com.ssafy.jjtrip.domain.trip.exception.TripException;
 import com.ssafy.jjtrip.domain.trip.mapper.TripMapper;
+import com.ssafy.jjtrip.domain.triplog.mapper.TripLogMapper;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class LocationSummaryService {
 
     private final TripMapper tripMapper;
+    private final TripLogMapper tripLogMapper;
 
     public void updateLocationSummary(Long tripId) {
         tripMapper.selectById(tripId)
@@ -30,6 +32,7 @@ public class LocationSummaryService {
         String locationSummary = calculateLocationSummary(addresses);
 
         tripMapper.updateLocationSummary(tripId, locationSummary);
+        tripLogMapper.advanceBodyVersionForTrip(tripId);
     }
 
     private String calculateLocationSummary(List<String> addresses) {

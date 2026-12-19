@@ -25,6 +25,7 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface TripLogMapper {
 
+    record FeedRef(Long logId, long bodyVersion) {}
     record ImageInfo(Long logId, String imageRefKey, String imageUrl, int orderIndex) {}
     record LogImageInsertInfo(Long logId, Long userId, String imageUrl, int orderIndex, String imageRefKey) {}
 
@@ -41,6 +42,40 @@ public interface TripLogMapper {
 
     @Select("SELECT EXISTS(SELECT 1 FROM trip_log WHERE trip_id = #{tripId})")
     boolean existsByTripId(Long tripId);
+
+    @Select("""
+            <script>
+            SELECT tl.id AS logId, tl.body_version AS bodyVersion FROM trip_log tl JOIN trip t ON t.id = tl.trip_id
+            WHERE tl.visibility = 'PUBLIC' AND t.visibility = 'PUBLIC'
+            AND tl.id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            </script>
+            """)
+    List<FeedRef> findVisibleFeedRefs(@Param("ids") List<Long> ids);
+
+    @Select("""
+            <script>
+            SELECT
+                tl.id AS logId, tl.body_version AS bodyVersion
+            FROM
+                trip_log tl
+            JOIN
+                trip t ON tl.trip_id = t.id
+            <where>
+                <if test="cursor != null">
+                    tl.id &lt; #{cursor}
+                </if>
+                AND tl.visibility = 'PUBLIC'
+                AND t.visibility = 'PUBLIC'
+            </where>
+            ORDER BY
+                tl.id DESC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<FeedRef> findPublicFeedRefs(@Param("cursor") Long cursor, @Param("limit") int limit);
 
     @Select("""
             <script>
@@ -422,6 +457,7 @@ public interface TripLogMapper {
             <script>
             UPDATE trip_log
             <set>
+                body_version = body_version + 1,
                 <if test="title != null">title = #{title},</if>
                 <if test="content != null">content = #{content},</if>
                 <if test="visibility != null">visibility = #{visibility},</if>
@@ -431,6 +467,9 @@ public interface TripLogMapper {
             </script>
             """)
     void updateTripLog(TripLog tripLog);
+
+    @Update("UPDATE trip_log SET body_version = body_version + 1, updated_at = updated_at WHERE trip_id = #{tripId}")
+    void advanceBodyVersionForTrip(@Param("tripId") Long tripId);
 
     @Select("""
             SELECT t.user_id
