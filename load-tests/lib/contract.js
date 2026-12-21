@@ -2,6 +2,12 @@ export const USERS = 1500
 export const WARMUP = 120
 export const DRAIN = 30
 export const scripts = {
+  home: 'home_benchmark.js',
+  guest: 'guest_benchmark.js',
+  public: 'public_benchmark.js',
+  consistency: 'consistency_benchmark.js',
+  miss: 'miss_benchmark.js',
+  rate: 'rate_benchmark.js',
   read: 'feed_read_benchmark.js',
   mixed: 'feed_mixed_benchmark.js',
   likes: 'like_burst_benchmark.js',
@@ -10,13 +16,23 @@ export const scripts = {
 }
 export const strategies = ['db', 'db-optimized', 'redis', 'hybrid', 'hybrid-memcached']
 
-export function plan(kind, strategy, minutes) {
+export function plan(kind, strategy, minutes, profile = 'steady') {
   if (!Object.hasOwn(scripts, kind)) throw Error('Unknown workload')
-  if (kind === 'likes' ? strategy !== 'none' : !strategies.includes(strategy)) throw Error('Specify FEED_TYPE')
+  if (['likes', 'public', 'guest', 'consistency'].includes(kind)) {
+    if (strategy !== 'none') throw Error('This workload has no friend strategy')
+  } else if (['home', 'miss'].includes(kind)) {
+    if (strategy !== 'hybrid-memcached') throw Error('Requires the default cached feed')
+  } else if (!strategies.includes(strategy)) throw Error('Specify FEED_TYPE')
+  const peak = kind === 'rate' ? 150 : USERS
   if (![15, 60].includes(minutes)) throw Error('Hold must be 15 or 60 minutes')
+  if (profile !== 'steady' && ['rate', 'consistency'].includes(kind)) throw Error('Requires steady profile')
+  if (profile === 'smoke') return [{ duration: '10s', target: 10 }, { duration: '30s', target: 10 }]
+  if (profile === 'steps') return [100, 500, 1000, 1500].flatMap(target =>
+    [{ duration: '30s', target }, { duration: '120s', target }])
+  if (profile !== 'steady') throw Error('Invalid profile')
   return [
-    { duration: WARMUP + 's', target: USERS },
-    { duration: minutes + 'm', target: USERS },
+    { duration: WARMUP + 's', target: peak },
+    { duration: minutes + 'm', target: peak },
     { duration: DRAIN + 's', target: 0 },
   ]
 }

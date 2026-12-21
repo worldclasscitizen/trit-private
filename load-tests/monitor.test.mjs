@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { audit, outputConfig, preflight, collect } from './lib/monitor.mjs'
+import { audit, outputConfig, preflight, collect, verifyMask } from './lib/monitor.mjs'
 
 const jobs = ['trit-backend', 'mysql', 'redis', 'memcached', 'windows'].map(job => ({ metric: { job } }))
 
@@ -34,7 +34,20 @@ test('reject incomplete or underloaded hold intervals and target failures', () =
   }
   assert.deepEqual(audit(series, 15), [])
   assert.ok(audit(series, 60).includes('activeVUs'))
+  const increasing = [{ metric: { strategy: 'hybrid-memcached' }, values: values.map(([t]) => [t, String(t)]) }]
+  Object.assign(series, { serverStrategies: increasing, mask: [{ values: values.map(([t]) => [t, '10']) }], masked: increasing })
+  assert.deepEqual(audit(series, 15, 'miss', 10, 'hybrid-memcached'), [])
+  assert.deepEqual(audit(series, 15, 'miss', 50, 'redis'), ['strategy', 'mask'])
   values[100][1] = '1499'
+  assert.deepEqual(audit(series, 15, "rate"), [])
   series.targets[1].values[0][1] = '0'
   assert.deepEqual(audit(series, 15), ['activeVUs', 'mysql'])
+})
+
+test('forced misses require the correct isolated server', async () => {
+  const read = async () => [{ value: [0, '10'] }]
+  await verifyMask(10, read)
+  await assert.rejects(verifyMask(null, read))
+  await assert.rejects(verifyMask(50, read))
+  await assert.rejects(verifyMask(0, async () => []))
 })

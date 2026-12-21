@@ -2,7 +2,7 @@
   "uid": "trit-quality",
   "title": "TRIT · 04  피드 응답과 정합성 관측",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "browser",
   "tags": [
     "TRIT"
@@ -342,6 +342,430 @@
       "gridPos": {
         "x": 12,
         "y": 21,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "홈 첫 게시글까지 p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(role)(rate(k6_trit_first_screen_seconds{run_id=\"$run\",phase=\"hold\"}[30s])))",
+          "legendFormat": "{{role}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "중복 제외 후 표시한 글",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(role)(rate(k6_trit_displayed_posts_total{run_id=\"$run\",phase=\"hold\"}[30s]))",
+          "legendFormat": "{{role}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "전환 후 검증 횟수 · 누적",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(probe)(k6_trit_probe_checks_total{run_id=\"$run\",phase=\"hold\"})",
+          "legendFormat": "{{probe}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "전환 후 검증 실패 · 누적",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(probe)(k6_trit_probe_failures_total{run_id=\"$run\",phase=\"hold\"})",
+          "legendFormat": "{{probe}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "벤치마크 서버 · 본문 제외 설정",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "trit_bench_miss_percent",
+          "legendFormat": "설정",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "벤치마크 서버 · 실제 제외한 본문",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(trit_bench_masked_total[30s])",
+          "legendFormat": "본문",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "3페이지 완료 세션 · 시작 시점 기준",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(k6_trit_complete_sessions_total{run_id=\"$run\",phase=\"hold\"}[30s]))",
+          "legendFormat": "세션",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "title": "예약한 반복 시작 누락 · 누적",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trit-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineWidth": 2,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(k6_dropped_iterations_total{run_id=\"$run\"})",
+          "legendFormat": "누락",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trit-prom"
+          },
+          "range": true
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 12,
+        "y": 57,
         "w": 12,
         "h": 9
       }

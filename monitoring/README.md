@@ -65,3 +65,9 @@ docker compose -f monitoring/docker-compose.monitoring.yml ps
 ## 로컬 검증
 
 `promtool` 2.51.0을 PATH에 두고 저장소 루트에서 `node monitoring/validate.mjs`로 수집 설정, 대시보드와 실행기 PromQL을 확인한다. 이 검사는 실제 표본이 존재하는지 검증하지 않는다. Windows 첫 실행에서는 의도한 미스와 오류가 각 보드에 나타나는지 확인하고 k6 요청 건수와 해당 시계열도 대조한다.
+
+## 수집 경로와 시나리오별 확인
+
+Exporter는 대상 시스템에서 통계를 읽고 Prometheus가 수집할 수 있는 형태로 제공하는 프로그램이다. 예를 들어 Prometheus가 5초마다 mysql-exporter에 접속할 수 있으면 해당 대상의 `up`은 1이다. exporter에서 MySQL 연결이 실패하면 `mysql_up`은 0일 수 있다. 실행기는 두 신호를 모두 확인한다. Spring Boot는 Actuator로 직접 제공하며 k6는 remote write로 전송한다.
+
+04 대시보드에서 홈 첫 글까지 p95, 표시 글 수, 3페이지 완료, 반복 시작 누락, 변경 후 검증 횟수와 실패 횟수, 본문 제외 설정과 실제 제외량을 본다. 검증은 단계별로 분모를 확인한다. 중단 직전 표본이 도착하지 않을 수 있어 k6 종료 상태와 오류도 확인한다. 미스 실험에서는 서버 설정과 `trit_feed_cache_total`의 body_and_counts 미스 비율을 나란히 본다. 서버 지표는 실행 ID로 격리되지 않아 대상 서버를 단독 사용한다.

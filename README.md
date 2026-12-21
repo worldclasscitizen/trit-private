@@ -283,4 +283,4 @@ npm run dev
 
 ## 성능 실험
 
-[Windows 부하 테스트](load-tests/README.md)와 [Prometheus·Grafana 관측 환경](monitoring/README.md)에서 실행 조건, 결과 보관, 지표 해석을 확인할 수 있습니다.
+[단독 읽기 데이터 생성](scripts/README.md), [Windows 부하 테스트](load-tests/README.md)와 [Prometheus·Grafana 관측 환경](monitoring/README.md)에서 실행 조건, 결과 보관, 지표 해석을 확인할 수 있습니다.
