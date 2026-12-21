@@ -34,11 +34,25 @@ export async function preflight(read = query) {
   if (missing.length) throw Error('Missing monitoring signals: ' + missing.join(', '))
 }
 
+export async function verifyMask(expected, read = query) {
+  const rows = await read('trit_bench_miss_percent{job="trit-backend"}')
+  if (expected === null && !rows.length) return
+  if (expected === null || rows.length !== 1 || Number(rows[0].value[1]) !== expected) {
+    throw Error('Missing monitoring signals or wrong benchmark server for miss experiment')
+  }
+}
+
 export async function collect(runId, started, finished, read = query) {
   const range = { start: Date.parse(started) / 1000, end: Date.parse(finished) / 1000, step: 5 }
   const selector = '{run_id="' + runId + '"}'
   const series = {}
   for (const [name, expr] of Object.entries({
+    mask: 'trit_bench_miss_percent{job="trit-backend"}',
+    masked: 'trit_bench_masked_total',
+    probes: 'k6_trit_probe_checks_total' + selector,
+    failures: 'k6_trit_probe_failures_total' + selector,
+    firstScreen: 'histogram_quantile(0.95, sum by(phase)(rate(k6_trit_first_screen_seconds' + selector + '[30s])))',
+    dropped: 'k6_dropped_iterations_total' + selector,
     activeVUs: 'k6_vus' + selector,
     vuAge: 'time() - timestamp(k6_vus' + selector + ')',
     availability: 'mysql_up or redis_up or memcached_up',
@@ -57,17 +71,31 @@ export async function collect(runId, started, finished, read = query) {
   return series
 }
 
-export function audit(series, minutes) {
+export function audit(series, minutes, kind, percent = null, strategy) {
   const hold = rows => rows.find(s => s.metric.phase === 'hold')?.values || []
   const samples = hold(series.requests)
   const issues = []
-  if (!samples.length || !hold(series.p95).some(([, v]) => Number.isFinite(Number(v)))) issues.push('hold')
-  if (!series.generator.length) issues.push('generator')
   const start = samples[0]?.[0]
   const end = samples.at(-1)?.[0]
-  const active = series.activeVUs.flatMap(s => s.values)
-    .filter(([t]) => t >= start && t <= end && t < start + minutes * 60 - 10)
-  if (active.length < (minutes * 60 - 30) / 5 || active.some(([, v]) => Number(v) !== 1500)) issues.push('activeVUs')
+  const window = rows => rows.filter(([t]) => t >= start && t <= end && t < start + minutes * 60 - 10)
+  const grows = row => {
+    const points = window(row.values)
+    return Number(points.at(-1)?.[1]) > Number(points[0]?.[1])
+  }
+  if (strategy && kind !== 'likes') {
+    const expected = strategy === 'none' ? 'public' : strategy
+    if (!series.serverStrategies.some(s => s.metric.strategy === expected && grows(s))) issues.push('strategy')
+  }
+  if (kind === 'miss') {
+    const mask = window(series.mask.flatMap(s => s.values))
+    if (mask.length < (minutes * 60 - 30) / 5 || mask.some(([, v]) => Number(v) !== percent)) issues.push('mask')
+    if (percent && !series.masked.some(grows)) issues.push('masked')
+  }
+  if (!samples.length || !hold(series.p95).some(([, v]) => Number.isFinite(Number(v)))) issues.push('hold')
+  if (!series.generator.length) issues.push('generator')
+  const active = window(series.activeVUs.flatMap(s => s.values))
+  const validVUs = v => kind === 'rate' ? v > 0 && v <= 1500 : v === 1500
+  if (active.length < (minutes * 60 - 30) / 5 || active.some(([, v]) => !validVUs(Number(v)))) issues.push('activeVUs')
   for (const [field, limit] of [['vuAge', 15], ['containerAge', 30]]) {
     const points = series[field].flatMap(s => s.values).filter(([t]) => t >= start && t < start + minutes * 60 - 10)
     if (points.length < (minutes * 60 - 30) / 5 || points.some(([, v]) => Number(v) > limit)) issues.push(field)
