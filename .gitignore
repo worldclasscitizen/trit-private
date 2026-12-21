@@ -5,3 +5,6 @@ scripts/benchmark_data.sql
 k6.exe
 load-tests/k6.exe
 
+
+/load-tests/tokens*.json
+/load-tests/results/
