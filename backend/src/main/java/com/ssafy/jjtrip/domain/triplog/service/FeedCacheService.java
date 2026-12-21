@@ -37,6 +37,7 @@ public class FeedCacheService {
     private final RedisUtil redisUtil;
     private final TripLogMapper tripLogMapper;
     private final ObjectMapper objectMapper;
+    private final FeedMetrics metrics;
 
     public record CachedPostEntity(
             Long logId,
@@ -100,9 +101,11 @@ public class FeedCacheService {
             }
         }
 
+        metrics.cache("body_and_counts", logIds.size(), missedLogIds.size());
+        metrics.cache("first_batch_page", 1, missedLogIds.isEmpty() ? 0 : 1);
         if (!missedLogIds.isEmpty()) {
-            List<TripLogFeedResponseDto.FeedData> dbFeeds = tripLogMapper.findLogsByIds(missedLogIds, memberId);
-            List<TripLogMapper.ImageInfo> dbImages = tripLogMapper.findImagesByLogIds(missedLogIds);
+            List<TripLogFeedResponseDto.FeedData> dbFeeds = metrics.query("miss_body", () -> tripLogMapper.findLogsByIds(missedLogIds, memberId));
+            List<TripLogMapper.ImageInfo> dbImages = metrics.query("miss_images", () -> tripLogMapper.findImagesByLogIds(missedLogIds));
 
             Map<Long, List<TripLogImageResponseDto>> imagesByLogId = dbImages.stream()
                     .collect(Collectors.groupingBy(
@@ -113,7 +116,9 @@ public class FeedCacheService {
                             )
                     ));
 
-            Set<FeedRef> current = Set.copyOf(tripLogMapper.findVisibleFeedRefs(missedLogIds));
+            Set<FeedRef> current = Set.copyOf(metrics.query("miss_recheck", () -> tripLogMapper.findVisibleFeedRefs(missedLogIds)));
+            metrics.filtered("miss_recheck", missedLogIds.size() - (int) missedLogIds.stream()
+                    .map(byId::get).filter(current::contains).count());
             for (TripLogFeedResponseDto.FeedData data : dbFeeds) {
                 if (!current.contains(byId.get(data.logId()))) {
                     continue;
@@ -171,8 +176,9 @@ public class FeedCacheService {
                 }
             }
 
+            metrics.cache("profile", neededAuthorIds.size(), missedAuthorIds.size());
             if (!missedAuthorIds.isEmpty()) {
-                List<TripLogMapper.AuthorProfileInfo> dbAuthors = tripLogMapper.findAuthorProfilesByIds(missedAuthorIds);
+                List<TripLogMapper.AuthorProfileInfo> dbAuthors = metrics.query("miss_authors", () -> tripLogMapper.findAuthorProfilesByIds(missedAuthorIds));
                 for (TripLogMapper.AuthorProfileInfo info : dbAuthors) {
                     CachedAuthorProfile profile = new CachedAuthorProfile(
                             info.authorId(),
@@ -246,8 +252,9 @@ public class FeedCacheService {
             missedLikeSetLogIds.add(logId);
         }
 
+        metrics.cache("liked_set", logIds.size(), missedLikeSetLogIds.size());
         if (!missedLikeSetLogIds.isEmpty()) {
-            List<TripLogMapper.LogLikeUserPair> pairs = tripLogMapper.findLikeUserPairsByLogIds(missedLikeSetLogIds);
+            List<TripLogMapper.LogLikeUserPair> pairs = metrics.query("miss_likers", () -> tripLogMapper.findLikeUserPairsByLogIds(missedLikeSetLogIds));
             Map<Long, List<String>> likersByLogId = new HashMap<>();
             for (Long logId : missedLikeSetLogIds) {
                 List<String> list = new ArrayList<>();

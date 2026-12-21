@@ -27,11 +27,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class FriendFeedTest {
+    private final FeedMetrics metrics = new FeedMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     private final RedisUtil redis = mock(RedisUtil.class);
     private final FriendService friends = mock(FriendService.class);
     private final TripLogMapper mapper = mock(TripLogMapper.class);
     private final FeedCacheService cache = mock(FeedCacheService.class);
-    private final TripLogService service = new TripLogService(mapper, null, null, null, null, null, friends, redis, cache);
+    private final TripLogService service = new TripLogService(mapper, null, null, null, null, null, friends, redis, cache, metrics);
 
     @Test
     void readsEveryTiedMemberAcrossTimelinesAndPages() {
@@ -109,7 +110,7 @@ class FriendFeedTest {
     @Test
     void lateOldFillCannotOverwriteNewBody() {
         var memcached = mock(MemcachedUtil.class);
-        var feed = new FeedCacheService(memcached, redis, mapper, new ObjectMapper());
+        var feed = new FeedCacheService(memcached, redis, mapper, new ObjectMapper(), metrics);
         var store = new java.util.HashMap<String, Object>();
         var old = new FeedRef(5L, 1);
         var latest = new FeedRef(5L, 2);
@@ -135,7 +136,7 @@ class FriendFeedTest {
     @Test
     void changedOrHiddenDuringMissCannotPopulateCache() {
         var memcached = mock(MemcachedUtil.class);
-        var feed = new FeedCacheService(memcached, redis, mapper, new ObjectMapper());
+        var feed = new FeedCacheService(memcached, redis, mapper, new ObjectMapper(), metrics);
         when(mapper.findLogsByIds(List.of(5L), null)).thenReturn(List.of(row("old")));
         when(mapper.findVisibleFeedRefs(List.of(5L))).thenReturn(List.of(new FeedRef(5L, 2))).thenReturn(List.of());
         var refs = List.of(new FeedRef(5L, 1));

@@ -3,7 +3,7 @@ import exec from 'k6/execution'
 import encoding from 'k6/encoding'
 import { SharedArray } from 'k6/data'
 import { check, sleep } from 'k6'
-import { Counter } from 'k6/metrics'
+import { Counter, Trend } from 'k6/metrics'
 import { assignment, phase, plan, validateAccounts } from './contract.js'
 
 const strategy = __ENV.FEED_TYPE
@@ -15,6 +15,10 @@ const accounts = new SharedArray('verified accounts', () => {
   validateAccounts(data, part => JSON.parse(encoding.b64decode(part, 'rawurl', 's')), Date.now() / 1000 + minutes * 60 + 210)
   return data
 })
+const validLatency = new Trend('trit_valid_latency', true)
+const emptyPages = new Counter('trit_empty_pages')
+const duplicates = new Counter('trit_duplicate_posts')
+const outcomes = new Counter('trit_responses')
 const pages = new Counter('feed_pages')
 const holdPages = new Counter('hold_feed_pages')
 const holdPosts = new Counter('hold_feed_posts')
@@ -55,7 +59,9 @@ function request(method, path, name, role, payload, status, valid) {
   if (response.body) {
     try { data = response.json() } catch { data = null }
   }
-  const ok = check(response, { [name]: r => r.status === status && !!data && valid(data) }, tags)
+  const ok = check(response, { [name]: r => r.status === status && !!data && valid(data, tags) }, tags)
+  outcomes.add(1, { ...tags, outcome: ok ? 'valid' : 'invalid' })
+  if (ok) validLatency.add(response.timings.duration, tags)
   if (ok && name === 'friends' && tags.phase === 'hold') {
     holdPages.add(1, { role })
     holdPosts.add(data.content.length, { role })
@@ -65,12 +71,22 @@ function request(method, path, name, role, payload, status, valid) {
 
 function scroll(role, depth, strict) {
   let cursor = ''
+  const seen = new Set()
   for (let i = 0; i < depth; i++) {
     const path = 'trip-logs/feed/friends?type=' + strategy + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
-    const page = request('GET', path, 'friends', role, null, 200, body =>
-      Array.isArray(body.content) && typeof body.hasNext === 'boolean' &&
-      (!body.hasNext || (body.nextCursor && String(body.nextCursor) !== cursor)) &&
-      (!strict || (body.content.length === 10 && (i === depth - 1 || body.hasNext))))
+    const page = request('GET', path, 'friends', role, null, 200, (body, tags) => {
+      if (!Array.isArray(body.content) || typeof body.hasNext !== 'boolean') return false
+      emptyPages.add(body.content.length ? 0 : 1, tags)
+      let repeated = 0
+      for (const { logId } of body.content) {
+        if (!Number.isSafeInteger(logId)) return false
+        if (seen.has(logId)) repeated++
+        seen.add(logId)
+      }
+      duplicates.add(repeated, tags)
+      return repeated === 0 && (!body.hasNext || (body.nextCursor && String(body.nextCursor) !== cursor)) &&
+        (!strict || (body.content.length === 10 && (i === depth - 1 || body.hasNext)))
+    })
     if (!page) break
     pages.add(1, { role })
     posts.add(page.content.length, { role })
