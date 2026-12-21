@@ -56,32 +56,16 @@ node load-tests/run.mjs realistic hybrid-memcached 60 A seed01
 0→1,500 VU 2분, 1,500 VU 유지 15분 또는 60분, 0으로 감소 30초다. 진행 중 반복의 종료 시간은 추가될 수 있다. 요청 시작 기준으로 warmup, hold, drain을 나눈다. 혼합의 VU 비율과 HTTP 요청 비율은 별도로 기록한다. 1,500 VU는 고정 RPS를 보장하지 않는다.
 
 - 실행마다 `load-tests/results/<실행 ID>/manifest.json`에 작업 트리 SHA, 변경 여부, 스크립트 해시, 계정 순서 해시, k6 버전, 인자, 시간, 종료 상태를 기록한다. 서버가 별도 빌드라면 서버 SHA와 데이터 스냅샷 체크섬을 실험 일지에 별도로 남긴다.
-- `summary.json`의 `http_req_duration{phase:hold}`를 기준으로 p95와 p99를 비교한다. 유지 구간 RPS는 해당 요청 수를 유지 초로 나눈다. 전체와 성공 응답 분리, 활성 VU 시계열과 SQL·시스템 지표는 모니터링 연동 후 확인한다. 실패한 응답이나 누락된 데이터는 성공 표본으로 해석하지 않는다.
+- `summary.json`의 `http_req_duration{phase:hold}`를 기준으로 p95와 p99를 비교한다. 유지 구간 RPS는 해당 요청 수를 유지 초로 나눈다. 검사 통과 응답, 활성 VU 시계열과 매퍼·시스템 지표는 Grafana에서 확인한다. 실패한 응답이나 누락된 데이터는 성공 표본으로 해석하지 않는다.
 - 잠정 기준은 유지 구간 HTTP 실패율 0.1% 이하, 응답 검사 100%, 전체 p95 500ms 이하다. read는 p95 250ms, p99 500ms 이하다. 혼합의 스크롤·헤비·좋아요 p95도 별도로 확인한다. 종료 상태와 함께 실제 반환량·오류와 자원 사용량을 검토한다.
 - 정식 비교는 매번 데이터를 복구하고 동일한 계정 순서로 AB → BA → AB 순서로 반복한다. 개별 결과, 중앙값과 범위를 보관한다. 장시간 시험에서는 처음·중간·마지막 5분을 비교한다.
-- 네트워크 없는 검사 명령은 `node --test load-tests/contract.test.mjs load-tests/runtime.test.mjs`다.
+- 네트워크 없는 검사 명령은 `node --test load-tests/contract.test.mjs load-tests/runtime.test.mjs load-tests/monitor.test.mjs`다.
 
-## Grafana 관측 및 핵심 병목 지표
+## Grafana 관측과 실행 판정
 
-부하 테스트 수행 중 Grafana 대시보드에서 반드시 관측해야 하는 4대 핵심 자원 메트릭입니다.
+[수집기 설정](../monitoring/README.md)을 먼저 완료한다. 실행기는 기본적으로 Prometheus와 5개 수집 대상, DB·캐시 연결, 컨테이너 통계의 최신 여부를 확인한다. 정식 실행은 로컬 8080 포트를 사용한다. 진단 전용으로 `TRIT_MONITOR=0`을 지정하면 수집 없이 실행되며 공식 비교에서 제외한다. 실험 후 이 환경변수를 해제한다.
 
-* **Redis 단일 스레드 이벤트 루프 & CPU 사용률**
-  * 메트릭: `container_cpu_usage_seconds_total{name="redis"}`, Redis slowlog
-  * 점검 사항: 좋아요 연타와 청크 파이프라인 동시 인입 시 Redis CPU 코어가 100%에 도달하여 Head-of-Line Blocking이 일어나는지 관측
-
-* **Tomcat 워커 스레드 풀 점유율**
-  * 메트릭: `tomcat_threads_busy_threads{name="http-nio-8080"}`, `tomcat_threads_current_threads{name="http-nio-8080"}`
-  * 점검 사항: 헤비 팔로워 피드 조합 지연 시 톰캣 최대 500개 스레드가 고갈되어 일반 요청 큐잉 지연이 발생하는지 확인
-
-* **HikariCP 커넥션 풀 경합**
-  * 메트릭: `hikaricp_connections_active`, `hikaricp_connections_pending`
-  * 최대 커넥션 수 50은 풀의 용량이다. 3초 주기 Write-Behind와 캐시 미스 구간에서 사용 중인 커넥션(active), 대기 스레드(pending), 획득 시간을 각각 확인한다.
-
-* **Memcached 멀티스레드 캐시 적중률**
-  * 메트릭: `memcached_commands_total{status="hit"}`, `memcached_commands_total{status="miss"}`
-  * 점검 사항: 2-Pass MGET 하이드레이션 파이프라인의 캐시 적중률 및 MySQL 엔티티 조회 쿼리 방어율 확인
-
----
+모니터링을 켜면 `metrics.json`과 `manifest.json`의 telemetry, telemetryIssues를 확인한다. 인증 오류는 즉시 중단하며 동일 스크롤 내 중복된 게시글은 응답 검사 실패로 집계한다. 수집 장애와 응답 실패는 각각 원인을 확인한다. 전체 지연은 연결 오류도 포함할 수 있어 검사를 통과한 응답 분포와 같이 본다. 서버와 앱은 별도 빌드일 수 있으므로 각 SHA를 기록한다.
 
 ## 과거 벤치마크 기록 (재측정 전 인용 보류)
 

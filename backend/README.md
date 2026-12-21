@@ -192,3 +192,7 @@
 캐시 적중 시 공개 상태와 본문 버전은 최초 SQL 시점 기준이다. 그 이후 변경과 겹친 요청까지 취소하지 않는다. 미스 재검증에서 비공개, 삭제 또는 버전 변경이 확인되면 해당 글을 이번 페이지와 캐시 저장에서 제외한다. 이미 소비한 커서는 유지하므로 갱신된 글은 새로고침 후 볼 수 있다. 좋아요·댓글 카운터와 프로필은 독립 키다. 좋아요 존재 확인은 Redis 좋아요 집합이 없으면 MySQL로 확인한다.
 
 검증은 Java 21에서 `./mvnw -Dtest=FriendFeedTest,FeedVersionMapperTest test`로 실행한다. H2 테스트는 마이그레이션과 매퍼의 기본 동작을 검사한다. 실제 MySQL 트랜잭션과 Redis·Memcached 연동은 별도 검증한다.
+
+## 피드 측정
+
+`/actuator/prometheus`에서 실제 선택 전략(`trit_feed_requests_total`), 매퍼별 호출 시간과 횟수(`trit_feed_mapper_seconds_sum/count`), 캐시 계층별 hit/miss(`trit_feed_cache_total`), 조회 중 제외한 후보(`trit_feed_filtered_total`)를 노출한다. 태그에 사용자 ID, 게시글 ID, 커서나 자유 입력값을 넣지 않는다. [지표 해석과 Windows 구성](../monitoring/README.md)을 참고한다.
