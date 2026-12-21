@@ -196,3 +196,9 @@
 ## 피드 측정
 
 `/actuator/prometheus`에서 실제 선택 전략(`trit_feed_requests_total`), 매퍼별 호출 시간과 횟수(`trit_feed_mapper_seconds_sum/count`), 캐시 계층별 hit/miss(`trit_feed_cache_total`), 조회 중 제외한 후보(`trit_feed_filtered_total`)를 노출한다. 태그에 사용자 ID, 게시글 ID, 커서나 자유 입력값을 넣지 않는다. [지표 해석과 Windows 구성](../monitoring/README.md)을 참고한다.
+
+## 캐시 미스 실험 서버
+
+Windows 전용 테스트 환경에서 IDE의 테스트 클래스 경로로 `bench.FeedMissServer`를 실행한다. 일반 서버와 같은 설정에 `TRIT_MISS_PERCENT`를 0, 10, 50, 100 중 하나로 지정한다. 이 진입점과 대체 빈은 src/test에만 있다. 일반 실행 시에는 적용되지 않는다.
+
+Memcached 다중 조회 직후 게시글 ID를 100으로 나눈 나머지가 설정값 미만이면 해당 본문만 결과에서 뺀다. 동일 ID의 버전이 달라도 선택 규칙은 같다. 캐시를 삭제하지 않으며 실제 네트워크 읽기와 역직렬화 전 결과 복사 비용이 남는다. 0% 대조군도 같은 서버로 실행한다. [실험 절차](../load-tests/README.md)를 따른다.

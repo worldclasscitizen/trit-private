@@ -24,3 +24,12 @@ mysql -u root -p trit_dev < scripts/benchmark_data.sql
 ```bash
 docker exec -i trit-mysql mysql -u trit -p trit_dev < scripts/benchmark_data.sql
 ```
+
+## 단독 읽기용 고정 데이터
+
+`node scripts/generate_feed_fixture.mjs 2026-12-21T04:00:00Z`에서 예시 시각을 **실험 직전의 UTC 정각 초**로 바꾼다. 생성기는 DB에 연결하지 않는다. `load-tests/results/fixture-<epoch-ms>/`에 fixture.sql과 timeline.redis를 만들고 두 파일의 합산 SHA-256을 출력한다. 같은 디렉터리를 덮어쓰지 않는다.
+
+- 전용 빈 테스트 스키마에 역할·사용자 상태 ID 1, 여행 상태 ID 3 등 참조 데이터와 body_version 컬럼이 필요하다. fixture.sql은 사용자·프로필·여행·공개 글 각 1,500개와 양방향 친구 행 45,000개를 삽입한다. 기존 대용량 데이터에 합치지 않는다.
+- 같은 스냅샷의 빈 Redis에 timeline.redis의 ZADD 명령을 적용하는 구성이다. 사용자마다 앞뒤 15명씩 친구가 있고 각 친구가 쓴 글 1개씩이 타임라인에 들어간다. MySQL 세션과 앱의 시간대를 맞춘다. ID와 작성 시각의 순서를 일치시켰다.
+- 72시간 이내에 동일 파일로 비교를 끝내고 각 실행 전에 같은 초기 상태로 복원한다. 기존 데이터와 캐시를 덮어쓸 수 있으므로 적재는 격리 확인 후 별도로 수행한다. 일반 로그인은 사용하지 않고 테스트 JWT를 발급한다.
+- 단독 읽기와 미스 비율에 따른 수화 비용을 분리하는 표본이다. 친구 수 편차, 좋아요·댓글이 많은 글의 집계 비용과 인플루언서 분기 실험에는 별도 분포가 필요하다.
