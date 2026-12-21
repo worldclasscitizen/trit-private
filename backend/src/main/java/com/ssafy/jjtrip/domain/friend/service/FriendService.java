@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import com.ssafy.jjtrip.domain.triplog.service.FeedMetrics;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.concurrent.TimeUnit;
 import java.util.List;
@@ -27,12 +28,19 @@ import java.util.List;
 public class FriendService {
 
     private final FriendMapper friendMapper;
+    private final FeedMetrics metrics;
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final Cache<Long, List<Long>> influencerFriendCache = Caffeine.newBuilder()
+            .recordStats()
             .maximumSize(10000)
             .expireAfterWrite(5, TimeUnit.MINUTES)
             .build();
+
+    @PostConstruct
+    void bindCache() {
+        metrics.bindInfluencers(influencerFriendCache);
+    }
 
     @Transactional
     public void sendRequest(Long requesterId, Long receiverId) {
@@ -148,7 +156,8 @@ public class FriendService {
     }
 
     public List<Long> getInfluencerFriendIds(Long userId, int threshold) {
-        return influencerFriendCache.get(userId, key -> friendMapper.findInfluencerFriendIds(key, threshold));
+        return influencerFriendCache.get(userId, key ->
+                metrics.query("influencer_friends", () -> friendMapper.findInfluencerFriendIds(key, threshold)));
     }
 
     @Transactional

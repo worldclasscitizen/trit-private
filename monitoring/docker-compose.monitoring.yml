@@ -1,28 +1,57 @@
-version: "3.8"
-
 services:
   prometheus:
     image: prom/prometheus:v2.51.0
-    container_name: trit-prometheus
-    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-remote-write-receiver
+      - --enable-feature=native-histograms
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - metrics:/prometheus
     extra_hosts:
-      - "host.docker.internal:host-gateway"
-
+      - host.docker.internal:host-gateway
   grafana:
     image: grafana/grafana:10.4.1
-    container_name: trit-grafana
-    restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-      - GF_USERS_ALLOW_SIGN_UP=false
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets: [grafana_password]
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning
-    depends_on:
-      - prometheus
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on: [prometheus]
+  mysql-exporter:
+    image: prom/mysqld-exporter:v0.16.0
+    command: [--config.my-cnf=/run/secrets/mysql_config, --mysqld.address=mysql:3306]
+    networks: [default, backend]
+    secrets: [mysql_config]
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.66.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    networks: [default, backend]
+    secrets: [redis_password]
+  memcached-exporter:
+    image: prom/memcached-exporter:v0.15.0
+    command: [--memcached.address=memcached:11211]
+    networks: [default, backend]
+networks:
+  backend:
+    external: true
+    name: ${TRIT_NETWORK:-backend_trit-net}
+volumes:
+  metrics:
+secrets:
+  mysql_config:
+    file: ./secrets/mysql.cnf
+  redis_password:
+    file: ./secrets/redis.json
+  grafana_password:
+    file: ./secrets/grafana-password

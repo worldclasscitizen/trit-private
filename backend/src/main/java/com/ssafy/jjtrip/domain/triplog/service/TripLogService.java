@@ -53,6 +53,7 @@ public class TripLogService {
     private final FriendService friendService;
     private final RedisUtil redisUtil;
     private final FeedCacheService feedCacheService;
+    private final FeedMetrics metrics;
 
     private static final String TIMELINE_KEY_PREFIX = "timeline:";
     private static final String INFLUENCER_TIMELINE_KEY_PREFIX = "timeline:influencer:";
@@ -115,6 +116,7 @@ public class TripLogService {
     }
 
     public FriendPage getFriendTripLogFeed(Long userId, String cursor, int limit, String type) {
+        metrics.friendRequest(type);
         if (databaseFeed(type)) {
             Long id = cursor == null ? null : Long.valueOf(cursor);
             var page = "db".equalsIgnoreCase(type)
@@ -139,12 +141,13 @@ public class TripLogService {
         List<Long> ids = page.stream().map(row -> Long.valueOf(row.member())).toList();
         List<TripLogFeedResponseDto> content;
         if (cached) {
-            var visible = tripLogMapper.findVisibleFeedRefs(ids).stream()
+            var visible = metrics.query("friend_visibility", () -> tripLogMapper.findVisibleFeedRefs(ids)).stream()
                     .collect(Collectors.toMap(FeedRef::logId, ref -> ref));
             var ordered = ids.stream().map(visible::get).filter(Objects::nonNull).toList();
+            metrics.filtered("visibility", ids.size() - ordered.size());
             content = feedCacheService.hydrateFeedLogs(ordered, userId);
         } else {
-            content = mapToTripLogFeedResponse(tripLogMapper.findLogsByIds(ids, userId));
+            content = mapToTripLogFeedResponse(metrics.query("uncached_body", () -> tripLogMapper.findLogsByIds(ids, userId)));
         }
         Position last = page.getLast();
         return new FriendPage(content, last.time() + "." + last.member(), more);
@@ -188,7 +191,7 @@ public class TripLogService {
 
     public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeedOptimized(Long userId, Long cursor, int limit, Long memberId) {
         final int queryLimit = limit + 1;
-        List<TripLogFeedResponseDto.FeedData> tripLogsData = tripLogMapper.findFriendTripLogsOptimized(userId, cursor, queryLimit, memberId);
+        List<TripLogFeedResponseDto.FeedData> tripLogsData = metrics.query("db_optimized", () -> tripLogMapper.findFriendTripLogsOptimized(userId, cursor, queryLimit, memberId));
 
         boolean hasNext = tripLogsData.size() > limit;
         if (hasNext) {
@@ -207,7 +210,7 @@ public class TripLogService {
 
     public SliceDto<TripLogFeedResponseDto> getFriendTripLogFeedFromDb(Long userId, Long cursor, int limit, Long memberId) {
         final int queryLimit = limit + 1;
-        List<TripLogFeedResponseDto.FeedData> tripLogsData = tripLogMapper.findFriendTripLogsFromDb(userId, cursor, queryLimit, memberId);
+        List<TripLogFeedResponseDto.FeedData> tripLogsData = metrics.query("db", () -> tripLogMapper.findFriendTripLogsFromDb(userId, cursor, queryLimit, memberId));
 
         boolean hasNext = tripLogsData.size() > limit;
         if (hasNext) {
@@ -226,7 +229,8 @@ public class TripLogService {
 
     public SliceDto<TripLogFeedResponseDto> getTripLogFeed(Long cursor, int limit, Long memberId) {
         final int queryLimit = limit + 1;
-        List<FeedRef> refs = tripLogMapper.findPublicFeedRefs(cursor, queryLimit);
+        metrics.request("public");
+        List<FeedRef> refs = metrics.query("public_selection", () -> tripLogMapper.findPublicFeedRefs(cursor, queryLimit));
         if (refs.isEmpty()) {
             return new SliceDto<>(Collections.emptyList(), null, false);
         }

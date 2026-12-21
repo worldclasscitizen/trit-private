@@ -1,10 +1,26 @@
 global:
   scrape_interval: 5s
+  scrape_timeout: 4s
   evaluation_interval: 5s
 
 scrape_configs:
   - job_name: trit-backend
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets:
-          - host.docker.internal:8080
+      - targets: ["host.docker.internal:8080"]
+  - job_name: mysql
+    static_configs:
+      - targets: ["mysql-exporter:9104"]
+  - job_name: redis
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+  - job_name: memcached
+    static_configs:
+      - targets: ["memcached-exporter:9150"]
+  - job_name: windows
+    static_configs:
+      - targets: ["host.docker.internal:9182"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'windows_(cpu_time_total|memory_available_bytes|cs_physical_memory_bytes|process_cpu_time_total|process_working_set_private_bytes|textfile_scrape_error)|trit_container_.*'
+        action: keep

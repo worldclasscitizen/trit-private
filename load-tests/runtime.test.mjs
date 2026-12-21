@@ -17,6 +17,7 @@ function simulate(id, responses) {
     encoding: { b64decode: n => JSON.stringify({ id: Number(n), sub: n, exp: 4102444800 }) },
     SharedArray: class { constructor(name, fn) { return fn() } },
     open: () => JSON.stringify(tokens),
+    Trend: class { add() {} },
     Counter: class { add() {} },
     sleep() {},
     check(response, tests) {
@@ -27,7 +28,7 @@ function simulate(id, responses) {
     http: { request(method, url, payload, params) {
       calls.push({ method, url, payload, params })
       const [status, data] = responses.shift()
-      return { status, body: data ? JSON.stringify(data) : '', json: () => data }
+      return { status, timings: { duration: 3 }, body: data ? JSON.stringify(data) : '', json: () => data }
     } },
   }
   vm.runInNewContext(source.replace(/^import .*$/gm, '').replaceAll('export function', 'function'), context)
@@ -56,4 +57,13 @@ test('short read invalidates sample and auth error aborts', () => {
   sim.run('read')
   assert.deepEqual(sim.checks, [false])
   assert.throws(() => sim.run('read'), /Authorization/)
+})
+
+test('duplicate log IDs across pages fail response validation', () => {
+  const sim = simulate(1500, [
+    [200, { content: [{ logId: 4 }], hasNext: true, nextCursor: '10.4' }],
+    [200, { content: [{ logId: 4 }], hasNext: false }],
+  ])
+  sim.run('realistic')
+  assert.deepEqual(sim.checks, [true, false])
 })
