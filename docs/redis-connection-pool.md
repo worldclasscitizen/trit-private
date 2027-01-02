@@ -1,5 +1,7 @@
 # Redis 파이프라인 연결 재사용
 
+[공통 풀을 적용한 시점별 측정과 관측 범위](redis-pool-replay.md)
+
 ## 적용 범위
 
 Spring Boot가 관리하는 Commons Pool 2를 추가하고 Lettuce 풀을 활성화한다. 서비스가 `StringRedisTemplate`에서 파이프라인용 연결을 빌리면 작업을 마친 뒤 같은 풀에서 다시 사용할 수 있다. 일반 명령의 공유 연결 동작, Redis 키·명령과 파이프라인 묶음 크기, 조회 순서, 인증 캐시, DB 풀은 변경하지 않는다.
