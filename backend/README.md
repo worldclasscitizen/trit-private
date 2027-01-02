@@ -1,4 +1,6 @@
 ## 🗺️ 서비스 소개 – TRIT
+
+[Redis 연결 풀 설정과 비활성화 방법](../docs/redis-connection-pool.md)을 참고한다. 기본 상한은 32개, 연결 대기 한도는 250ms다.
 **TRIT(트릿)** 은 일상 속 짧은 외출과 여행을 기록하고,
 다른 사람들의 경험을 탐색하며 새로운 장소를 발견할 수 있는 **라이프로그 기반 여행 서비스**입니다. [시연 영상](https://www.youtube.com/watch?v=Y2AJf9LVbQk)
 
